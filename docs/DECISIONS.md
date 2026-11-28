@@ -1,5 +1,11 @@
 # Implementation decisions
 
+## Paint before awaiting native initialization
+
+The first packaged desktop build exposed a cold-start deadlock missed by component tests: media_kit_video 2.0.1 marks the player as video-attached, then waits for a post-frame callback; media_kit 1.2.6 `setVolume` waits for that attached controller. Awaiting initial volume before `runApp` prevented either future from completing. ApplicationStartup now paints loading immediately, mounts the actual application/video, and only then awaits native commands. Startup has a deadline, redacted Retry state and ownership/disposal for failed or late sessions. Regression tests exercise the first-frame dependency and retry races.
+
+CI additionally launches the exact packaged desktop binary directly, without Flutter test/driver or warm test frames. An opt-in debug-only probe captures the rendered demo UI and validates populated channels, initialized volume and non-black pixels. It refuses capture with account/source/favorite/mapping data and is inactive for ordinary launches and all release builds. Product desktop artifacts require this check to pass. Component-native playback tests remain separate and cannot establish standalone startup.
+
 ## One owner, one surface
 
 The application lifetime owns PlaybackCoordinator → NativePlayer → media_kit Player/VideoController. Linked guide strip controllers share horizontal time position while rows remain virtualized. The shell keeps the video subtree as the first Stack child and changes its positioned rectangle. No route/card/guide widget allocates or disposes a decoder. Presentation state has no player commands. Generation counters guard stream lookups and serialized native commands ensure the latest requested tune/Stop ultimately wins. Player signals are accepted only for the active generation; native event provenance still depends on backend ordering. Unit tests exercise resolver races; device checks must establish native continuity.

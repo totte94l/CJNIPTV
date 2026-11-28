@@ -1,5 +1,7 @@
 # CJN Live
 
+**Startup fix in progress:** the original desktop downloads had a cold-start deadlock before the first screen. Component playback tests missed the production entrypoint's initial volume call. Startup now paints before native setup, mounts the video before player commands, and provides a bounded Retry state. CI is adding a direct launch and non-black UI capture of the exact packaged desktop app; use the replacement build after that check passes.
+
 Flutter/Dart IPTV client targeting **Android TV, Windows, and macOS**. Android TV uses a dark, spacious remote interface; desktop uses compact channel rows, split browsing and a mini-player. Apple TV is a visual reference, not a deployment target. There is no bundled subscription, channel content, VOD, recording, or telemetry.
 
 **Status: 29 unit/widget tests, all three debug builds and mock platform flows pass.** OS-backed credential storage passes restart and deletion checks on all targets using synthetic credentials. Android TV and macOS pass separate native MP4 and rolling live-HLS continuity tests, including browsing, every player layout and Hide/Show controls. Windows native playback is blocked by the hosted runner's missing sound device; its checks remain failing. macOS automatically uses software rendering when its required OpenGL context is unavailable. Visible video, audible continuity and physical input checks remain open. See [CI evidence](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264), [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1), the [verification record](docs/VERIFICATION.md) and [native checklist](docs/NATIVE_VERIFICATION.md).
@@ -73,13 +75,13 @@ CI restores `lib/main.dart` after integration tests before uploading debug artif
 
 The macOS artifact contains `cjn-macos-debug.tar.gz`; extract with `tar -xzf cjn-macos-debug.tar.gz` to preserve executable modes and framework symlinks. Windows artifacts contain only the final runner directory. Android uses debug-key signing, Windows is unsigned, and macOS is ad-hoc signed; these are development outputs. Rebuilding an ad-hoc macOS app can trigger OS Keychain authorization; the restart check intentionally relaunches an unchanged binary.
 
-Verified source `c7b85d7` produced these app-entrypoint artifacts (GitHub Actions retention applies):
+The earlier `c7b85d7` artifacts built successfully but their standalone startup was not tested. The initial volume call could wait forever for an unpainted video controller. Their download links are withdrawn here; replacement version **0.1.1** must pass the packaged-app first-screen check before upload.
 
 | Target | Download | Observed verification |
 | --- | --- | --- |
-| Android TV | [Debug APK](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264/artifacts/15258728933) | Build, TV manifest, mock flow, native MP4/live HLS and credential restart passed on API 36 TV x86-64 emulator |
-| Windows | [Debug runner folder](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264/artifacts/15258649166) | Build, mock flow and credential restart passed; native audio blocked by missing sound device |
-| macOS | [Debug app archive](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264/artifacts/15259036578) | Build, mock flow, native MP4/live HLS with software rendering, credential restart and archive step passed |
+| Android TV | Replacement build pending | Earlier component checks passed; shared startup ordering corrected |
+| Windows | Replacement build pending | Component checks/credentials passed; native audio still needs an audio-enabled host |
+| macOS | Replacement build pending | Component playback/credentials passed; direct packaged-app launch now required |
 
 ## Container SDK alternative
 

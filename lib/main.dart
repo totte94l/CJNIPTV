@@ -7,18 +7,21 @@ import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'app/shell.dart';
 import 'app/state.dart';
+import 'app/startup.dart';
 import 'core/network.dart';
 import 'core/licenses.dart';
 import 'core/storage.dart';
 import 'features/accounts/provider.dart';
 import 'features/playback/coordinator.dart';
 import 'features/playback/native_player.dart';
+import 'platform/startup_probe.dart';
 
 Future<void> main() async {
   await runZonedGuarded<Future<void>>(
     _start,
     (error, stack) {
       // Never expose plugin exceptions that may include authenticated stream URIs.
+      StartupProbe.failed();
     },
     zoneSpecification: ZoneSpecification(
       print: (self, parent, zone, line) {
@@ -33,78 +36,76 @@ Future<void> _start() async {
   registerNativeLicenses();
   // Never emit raw uncaught player/network exceptions: their URIs can contain secrets.
   FlutterError.onError = (_) {
+    StartupProbe.failed();
     debugPrint('A UI operation failed. No private diagnostic data recorded.');
   };
-  try {
-    MediaKit.ensureInitialized();
-    final dir = await getApplicationSupportDirectory();
-    final store = LocalStore(File('${dir.path}/state.json'));
-    await store.load();
-    final native = await NativePlayer.create();
-    final coordinator = PlaybackCoordinator(native);
-    await coordinator.setVolume(80);
-    if (Platform.isAndroid || const bool.fromEnvironment('TV')) {
-      coordinator.present(Presentation.overlay);
-    }
-    final client = http.Client();
-    final state = AppState(
-      store: store,
-      vault: const Vault(),
-      http: BoundedHttp(client),
-      playback: coordinator,
-      provider: MockProvider(media: const String.fromEnvironment('TEST_MEDIA')),
-    );
-    runApp(_Lifetime(state: state, native: native, client: client));
-    unawaited(state.start());
-  } catch (_) {
-    runApp(
-      MaterialApp(
-        theme: ThemeData.dark(),
-        home: const Scaffold(
-          body: Center(
-            child: Padding(
-              padding: EdgeInsets.all(32),
-              child: Text(
-                'CJN could not initialize storage or the native player. Check platform setup in README and restart. No private diagnostic data was recorded.',
-              ),
-            ),
-          ),
-        ),
+  final boundary = GlobalKey();
+  runApp(
+    RepaintBoundary(
+      key: boundary,
+      child: ApplicationStartup(
+        create: () => _createSession(boundary),
+        onFailure: StartupProbe.failed,
       ),
-    );
-  }
-}
-
-class _Lifetime extends StatefulWidget {
-  const _Lifetime({
-    required this.state,
-    required this.native,
-    required this.client,
-  });
-  final AppState state;
-  final NativePlayer native;
-  final http.Client client;
-  @override
-  State<_Lifetime> createState() => _LifetimeState();
-}
-
-class _LifetimeState extends State<_Lifetime> {
-  @override
-  void dispose() {
-    widget.state.dispose();
-    unawaited(widget.state.playback.shutdown());
-    widget.client.close();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => TelevisionApp(
-    state: widget.state,
-    tv: const bool.fromEnvironment('TV') || Platform.isAndroid,
-    video: Video(
-      key: const ValueKey('permanent-video-surface'),
-      controller: widget.native.video,
-      controls: NoVideoControls,
     ),
+  );
+}
+
+Future<ApplicationSession> _createSession(GlobalKey boundary) async {
+  MediaKit.ensureInitialized();
+  final dir = await getApplicationSupportDirectory();
+  final store = LocalStore(File('${dir.path}/state.json'));
+  await store.load().timeout(const Duration(seconds: 15));
+  final native = await NativePlayer.create();
+  final coordinator = PlaybackCoordinator(native);
+  if (Platform.isAndroid || const bool.fromEnvironment('TV')) {
+    coordinator.present(Presentation.overlay);
+  }
+  final client = http.Client();
+  final state = AppState(
+    store: store,
+    vault: const Vault(),
+    http: BoundedHttp(client),
+    playback: coordinator,
+    provider: MockProvider(media: const String.fromEnvironment('TEST_MEDIA')),
+  );
+  state.busy = true;
+  return ApplicationSession(
+    app: TelevisionApp(
+      state: state,
+      tv: const bool.fromEnvironment('TV') || Platform.isAndroid,
+      video: Video(
+        key: const ValueKey('permanent-video-surface'),
+        controller: native.video,
+        controls: NoVideoControls,
+      ),
+    ),
+    initialize: () async {
+      // Attached media_kit video initialization needs a painted frame. Never
+      // await a player command before ApplicationStartup mounts this view.
+      await coordinator.setVolume(80).timeout(const Duration(seconds: 15));
+      final started = state.start();
+      if (StartupProbe.enabled) {
+        await started;
+        await StartupProbe.capture(
+          boundary,
+          demo:
+              state.demo &&
+              store.data['account'] == null &&
+              state.sources.isEmpty &&
+              store.favorites.isEmpty &&
+              state.mappings.isEmpty,
+          channels: state.channels.length,
+          volume: native.player.state.volume,
+        );
+      } else {
+        unawaited(started);
+      }
+    },
+    dispose: () async {
+      state.dispose();
+      client.close();
+      await coordinator.shutdown();
+    },
   );
 }

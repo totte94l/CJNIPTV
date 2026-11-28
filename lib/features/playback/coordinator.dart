@@ -158,15 +158,17 @@ class PlaybackCoordinator extends ChangeNotifier {
   }
 
   Future<void> setVolume(double value) async {
+    if (_disposed) return;
     volume = value.clamp(0, 100).toDouble();
     await player.volume(muted ? 0 : volume);
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> toggleMute() async {
+    if (_disposed) return;
     muted = !muted;
     await player.volume(muted ? 0 : volume);
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> stop() async {

@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Launch the real packaged debug app without Flutter test/driver or warm frames."""
+import argparse
+import json
+import os
+import pathlib
+import plistlib
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+
+
+def valid_report(report, token):
+    return (report.get('token') == token and report.get('status') == 'ready'
+            and report.get('channels', 0) > 0
+            and report.get('volume') == 80
+            and report.get('width', 0) >= 600 and report.get('height', 0) >= 400
+            and report.get('colors', 0) >= 16
+            and report.get('nonBlackRatio', 0) > .1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('target', choices=['macos', 'windows'])
+    parser.add_argument('application', type=pathlib.Path)
+    parser.add_argument('--output', type=pathlib.Path, required=True)
+    parser.add_argument('--timeout', type=float, default=60)
+    args = parser.parse_args()
+    source = args.application.resolve(strict=True)
+    args.output.mkdir(parents=True, exist_ok=True)
+    token = uuid.uuid4().hex
+    with tempfile.TemporaryDirectory(prefix='cjn-packaged-start-') as temporary:
+        directory = pathlib.Path(temporary)
+        if args.target == 'macos':
+            if source.is_dir():
+                bundle = directory / source.name
+                shutil.copytree(source, bundle, symlinks=True)
+            else:
+                # Input is the app archive created by this repository's CI.
+                subprocess.run(['tar', '-xzf', str(source), '-C', str(directory)], check=True)
+                bundles = list(directory.glob('*.app'))
+                if len(bundles) != 1:
+                    raise SystemExit('Expected one application bundle in the generated archive.')
+                bundle = bundles[0]
+            info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+            executable = bundle / 'Contents/MacOS' / info['CFBundleExecutable']
+        else:
+            runner = directory / 'runner'
+            shutil.copytree(source.parent, runner)
+            executable = runner / source.name
+        reports = queue.Queue()
+        process = subprocess.Popen(
+            [str(executable)], cwd=str(executable.parent),
+            env={**os.environ, 'CJN_STARTUP_SMOKE': token},
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding='utf-8', errors='replace',
+        )
+
+        def read_reports():
+            for line in process.stdout:
+                marker = 'CJN_STARTUP_SMOKE '
+                if marker not in line:
+                    continue  # Never echo raw native diagnostics or URLs.
+                try:
+                    value = json.loads(line.split(marker, 1)[1])
+                    if value.get('token') == token:
+                        reports.put(value)
+                except (ValueError, AttributeError):
+                    pass
+
+        reader = threading.Thread(target=read_reports, daemon=True)
+        reader.start()
+        try:
+            deadline = time.monotonic() + args.timeout
+            while time.monotonic() < deadline:
+                try:
+                    report = reports.get(timeout=.25)
+                    break
+                except queue.Empty:
+                    report_file = pathlib.Path(tempfile.gettempdir()) / f'cjn-startup-{token}.json'
+                    try:
+                        value = json.loads(report_file.read_text())
+                        if value.get('token') == token:
+                            report = value
+                            break
+                    except (OSError, ValueError, AttributeError):
+                        pass
+                    if process.poll() is not None:
+                        raise SystemExit('Packaged app exited before a populated first screen.')
+            else:
+                raise SystemExit('Packaged app did not reach a populated first screen within the startup deadline.')
+            if not valid_report(report, token):
+                raise SystemExit('Packaged app startup or non-black UI verification failed.')
+            # The debug-only app probe refuses capture unless demo mode is active.
+            image = pathlib.Path(report['image'])
+            if image.name != f'cjn-startup-{token}.png':
+                raise SystemExit('Unexpected startup capture filename.')
+            shutil.copyfile(image, args.output / f'{args.target}-startup.png')
+            image.unlink()
+            image.with_suffix('.json').unlink(missing_ok=True)
+            evidence = {key: report[key] for key in (
+                'status', 'channels', 'volume', 'width', 'height', 'colors', 'nonBlackRatio')}
+            (args.output / f'{args.target}-startup.json').write_text(json.dumps(evidence, indent=2))
+            print('Packaged app launched directly: populated, non-black demo screen and initialized volume verified.')
+            print(json.dumps(evidence))
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            reader.join(timeout=2)
+
+
+if __name__ == '__main__':
+    main()

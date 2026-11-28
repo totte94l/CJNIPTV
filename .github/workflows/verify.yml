@@ -145,13 +145,28 @@ jobs:
         id: archive
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.product.conclusion == 'success' }}
         run: tar -czf "$RUNNER_TEMP/cjn-macos-debug.tar.gz" -C build/macos/Build/Products/Debug cjn_iptv.app
-      - uses: actions/upload-artifact@v4
+      - name: Launch the packaged Mac app and verify its actual first screen
+        id: macstartup
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.archive.conclusion == 'success' }}
+        run: python3 tool/smoke_desktop_app.py macos "$RUNNER_TEMP/cjn-macos-debug.tar.gz" --output "$RUNNER_TEMP/startup-proof"
+      - name: Launch the packaged Windows app and verify its actual first screen
+        id: windowsstartup
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' }}
+        shell: bash
+        run: python tool/smoke_desktop_app.py windows build/windows/x64/runner/Debug/cjn_iptv.exe --output "$RUNNER_TEMP/startup-proof"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.target }}-startup-proof
+          path: ${{ runner.temp }}/startup-proof/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' && steps.windowsstartup.conclusion == 'success' }}
         with:
           name: windows-debug
           path: build/windows/x64/runner/Debug/
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && runner.os == 'macOS' && steps.archive.conclusion == 'success' }}
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.archive.conclusion == 'success' && steps.macstartup.conclusion == 'success' }}
         with:
           name: macos-debug
           path: ${{ runner.temp }}/cjn-macos-debug.tar.gz
