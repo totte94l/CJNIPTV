@@ -12,7 +12,15 @@ abstract interface class SecretStore {
 
 class Vault implements SecretStore {
   const Vault();
-  static const _storage = FlutterSecureStorage();
+  // This app does not share secrets with other apps. The documented macOS
+  // non-sharing Keychain mode avoids a provisioning-only entitlement while
+  // retaining OS Keychain storage and access control on development builds.
+  static const _storage = FlutterSecureStorage(
+    mOptions: MacOsOptions(
+      usesDataProtectionKeychain: false,
+      accountName: 'dev.cjn.live.credentials',
+    ),
+  );
   @override
   Future<String?> read(String key) => _storage.read(key: key);
   @override

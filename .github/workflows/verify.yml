@@ -17,6 +17,7 @@ jobs:
           channel: stable
           cache: true
       - run: python3 tool/bootstrap.py
+      - run: python3 -m unittest discover -s tool -p 'test_*.py' -v
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test integration_test tool
       - run: flutter analyze
@@ -78,7 +79,7 @@ jobs:
       - run: python tool/bootstrap.py
       - run: flutter pub get
       - run: flutter build ${{ matrix.target }} --debug
-      - run: flutter test integration_test/mock_flow_test.dart -d ${{ matrix.target }}
+      - run: flutter test integration_test/mock_flow_test.dart -d ${{ matrix.target }} --verbose
       - name: Install FFmpeg on Windows
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
@@ -91,6 +92,12 @@ jobs:
       - name: Verify native decoder continuity
         shell: bash
         run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4"
+      - name: Collect macOS startup diagnostics
+        if: failure() && runner.os == 'macOS'
+        run: |
+          codesign -d --entitlements :- build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
+          codesign --verify --deep --strict --verbose=2 build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
+          log show --last 5m --style compact --predicate 'eventMessage CONTAINS "cjn_iptv" OR eventMessage CONTAINS "dev.cjn.cjnIptv"' || true
       - uses: actions/upload-artifact@v4
         if: success()
         with:

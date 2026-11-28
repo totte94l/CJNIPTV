@@ -25,3 +25,7 @@ The initial repository contains no runner projects. A pinned Flutter generator p
 ## Indexed guide and worker search
 
 GuideData builds an immutable channel index during import/restoration, so a row resolves one channel's programs rather than filtering every program in a source. Cached guide restoration and JSON encoding/decoding run off the UI isolate. Search creates a cached text index in a worker, debounces input for 180 ms, matches all terms across channel/category/resolved titles, and rejects results if query/data generation changed. Source/mapping/catalog refresh invalidates the index. The synthetic benchmark records development timings and memory; it is not proof of frame/audio continuity or a target hardware budget.
+
+## Single-app macOS Keychain
+
+The app does not share secrets with other applications. The pinned flutter_secure_storage 11.2.0 [primary documentation](https://pub.dev/packages/flutter_secure_storage/versions/11.2.0) explains that Keychain Sharing requires provisioning and documents `MacOsOptions(usesDataProtectionKeychain: false)` for apps without sharing. Vault uses that OS login Keychain mode with the service `dev.cjn.live.credentials`, and removes only the default unused sharing entitlement. The app sandbox and network/file restrictions remain enabled; no plaintext fallback is introduced. Real native API round-trip/deletion is tested separately from MemoryVault; signed distribution and cross-process persistence remain hardware/signing verification gates.

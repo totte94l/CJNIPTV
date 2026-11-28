@@ -49,6 +49,28 @@ class CountingNative implements PlayerPort {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
+    'platform secure storage reads and deletes a synthetic credential',
+    (tester) async {
+      const vault = Vault();
+      final key =
+          'cjn-native-check:$pid:${DateTime.now().microsecondsSinceEpoch}';
+      const value = 'SYNTHETIC_NATIVE_CREDENTIAL';
+      try {
+        await vault.write(key, value).timeout(const Duration(seconds: 15));
+        expect(
+          await vault.read(key).timeout(const Duration(seconds: 15)),
+          value,
+        );
+      } finally {
+        await vault.delete(key).timeout(const Duration(seconds: 15));
+      }
+      expect(
+        await vault.read(key).timeout(const Duration(seconds: 15)),
+        isNull,
+      );
+    },
+  );
+  testWidgets(
     'native decoder advances while the same surface traverses all presentations',
     (tester) async {
       const media = String.fromEnvironment('TEST_MEDIA');

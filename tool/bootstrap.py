@@ -66,7 +66,10 @@ def configure(root):
         data = plistlib.loads(path.read_bytes())
         data['com.apple.security.network.client'] = True
         data['com.apple.security.files.user-selected.read-only'] = True
-        data['keychain-access-groups'] = ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']
+        # Vault uses the documented single-app macOS Keychain mode. Sharing
+        # groups require provisioning and are unnecessary for this application.
+        if data.get('keychain-access-groups') in ([], ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']):
+            data.pop('keychain-access-groups', None)
         path.write_bytes(plistlib.dumps(data))
     replacements = {
         'windows/runner/main.cpp': [('window.Create(L"cjn_iptv",', 'window.Create(L"CJN Live",')],

@@ -1,6 +1,6 @@
 # Native playback release gate
 
-**Not run on any target.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. This checklist is mandatory before stating the playback contract is satisfied.
+**Native runtime verification is in progress in draft PR #1.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. This checklist is mandatory before stating the playback contract is satisfied.
 
 ## Prepare a permitted deterministic source
 
@@ -12,7 +12,7 @@ For a live/HLS verification, generate synthetic HLS segments using FFmpeg's lavf
 
 ## Automated native preflight
 
-CI is configured to attempt this preflight separately from mock integration on each matching runner; these jobs have not yet completed. After normal setup, it can also be run on each actual target:
+CI is configured to attempt this preflight separately from mock integration on each matching runner; the first CI run built Android/macOS binaries but did not complete all startup checks; follow the current PR checks for later results. After normal setup, it can also be run on each actual target:
 
 ```sh
 python3 tool/run_native_check.py macos /tmp/cjn-test.mp4
@@ -20,7 +20,7 @@ python tool/run_native_check.py windows C:/Temp/cjn-test.mp4
 flutter test integration_test/native_continuity_test.dart -d YOUR_ANDROID_TV_DEVICE --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
 ```
 
-Only run the matching host/device command. The desktop helper serves only the generated fixture over an ephemeral loopback HTTP port so macOS sandbox file grants are not required. Missing media is a failure, not a silent skip. This test uses real media_kit, checks advancing position, nonzero decoded video dimensions/audio channels, one open, unchanged coordinator identity and no stop/dispose/volume calls through all presentations and sections. It does **not** measure acoustic output, black frames or GPU surface loss; use the next section too.
+Only run the matching host/device command. The desktop helper serves only the generated fixture over an ephemeral loopback HTTP port so macOS sandbox file grants are not required. Missing media is a failure, not a silent skip. The file also tests real platform secure storage with a unique synthetic key, verifies read-back, deletes only that test key, and verifies removal. It does not prove cross-process persistence. The decoder test uses real media_kit, checks advancing position, nonzero decoded video dimensions/audio channels, one open, unchanged coordinator identity and no stop/dispose/volume calls through all presentations and sections. It does **not** measure acoustic output, black frames or GPU surface loss; use the next section too.
 
 ## Human-observed continuity
 

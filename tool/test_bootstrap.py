@@ -26,7 +26,8 @@ class BootstrapTests(unittest.TestCase):
             for mode in ['DebugProfile', 'Release']:
                 path = root / f'macos/Runner/{mode}.entitlements'
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(plistlib.dumps({'com.apple.security.app-sandbox': True}))
+                path.write_bytes(plistlib.dumps({'com.apple.security.app-sandbox': True,
+                    'keychain-access-groups': ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']}))
             configure(root)
             configure(root)
             doc = ET.parse(manifest).getroot()
@@ -40,7 +41,7 @@ class BootstrapTests(unittest.TestCase):
                 data = plistlib.loads((root / f'macos/Runner/{mode}.entitlements').read_bytes())
                 self.assertTrue(data['com.apple.security.app-sandbox'])
                 self.assertTrue(data['com.apple.security.network.client'])
-                self.assertEqual(data['keychain-access-groups'], ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)'])
+                self.assertNotIn('keychain-access-groups', data)
 
 
 if __name__ == '__main__':

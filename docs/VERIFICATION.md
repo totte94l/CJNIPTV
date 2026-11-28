@@ -22,7 +22,7 @@ It reports Flutter 3.38.5, framework f6ff1529fd, Dart 3.10.4, engine revision 15
 - `flutter analyze`: **No issues found** after fixing the media_kit NativePlayer import collision and subsequent edits.
 - `flutter test --coverage --reporter expanded`: **28 tests passed**, final run approximately 14 seconds in the Linux container. Includes desktop/TV widgets, Back handling, single surface lifetime through presentation/resize, intentional tuning, resolver races, queued native command ordering/Stop, command failure recovery, provider parsing/credentials encoding, XML/gzip safety/DST/mapping, source refresh retention, schema migration and persistence recovery. These use fake player/secure storage where appropriate; they do not prove native playback.
 - Test-driven repairs: TV text-theme scaling assertion fixed; command serialization changed to an explicit queue with per-command completion/error handling; widget teardown runs its asynchronous disposal outside the fake test clock. Tests now cover both a native-open failure followed by success and Stop during an in-flight open.
-- `python3 -m unittest discover -s tool -p 'test_*.py' -v`: **1 test passed**, checking idempotent native configuration and preservation of existing entries in temporary fixtures.
+- `python3 -m unittest discover -s tool -p 'test_*.py' -v`: **2 tests passed**, checking idempotent native configuration and preservation of existing entries in temporary fixtures.
 - Python bytecode compilation of setup scripts; shell syntax check of media generator; XML fixture syntax; CI YAML structure; `git diff --check`: passed during implementation.
 - Synthetic fixture generation: 120-second H.264 1280×720/30fps + AAC 48 kHz file; `ffprobe` confirmed codecs and duration. This establishes fixture validity, not rendering or audible continuity.
 
@@ -38,12 +38,16 @@ It reports Flutter 3.38.5, framework f6ff1529fd, Dart 3.10.4, engine revision 15
 - Tests cover source removal during download, parsing worker cancellation and failed persistence of a valid refreshed guide without erasing the previous guide.
 - Search input is debounced (180 ms), work runs in isolates and stale results cannot replace a newer query. Guide per-channel indexes avoid per-row scans of all programs; JSON persistence and external cache restoration run off the UI isolate.
 - `dart run tool/benchmark.dart docs/benchmark-linux.json` ran on a synthetic 10,000-channel / 100,000-program / 12,416,689-byte XML fixture. Raw observed timings and RSS are retained in that JSON; hardware target budgets are not established.
-- Google's current primary Android TV system-image catalog lists API 36 x86-64; CI was corrected from the unavailable API 35 TV x86-64 image. CI now includes compiled APK TV manifest inspection and separate native decoder checks, as well as mock integration, for all three targets.
+- Google's current primary Android TV system-image catalog lists API 36 x86-64; CI was corrected from the unavailable API 35 TV x86-64 image. CI includes compiled APK TV manifest inspection and separate native decoder + real secure-storage API checks, as well as mock integration, for all three targets.
+
+## Platform CI assessment in progress
+
+[Draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1) runs the required jobs on suitable GitHub hosts. In [the initial run](https://github.com/totte94l/CJNIPTV/actions/runs/46127449602), Dart formatting/analysis/unit checks passed, the Android debug APK built and passed compiled TV-manifest inspection, and the macOS debug app built. Windows exposed first-invocation Flutter stdout containing bootstrap progress before JSON; the parser was repaired with a regression test. macOS then failed to launch its integration app; unused Keychain Sharing was removed in favor of the storage vendor's documented single-app Keychain configuration, retaining sandboxing. Startup diagnostics and native credential API checks were added to subsequent runs. Final platform/runtime results are not certified by this intermediate record.
 
 ## Unverified gates
 
 - Android build/startup and TV device/emulator integration; the local build is blocked by the Flutter engine Maven HTTP 403.
-- Windows/macOS native builds and startup (matching OS hosts unavailable here); no CI run claimed.
+- Windows/macOS startup and native verification beyond the CI evidence above; no interactive target host is available locally.
 - `integration_test/mock_flow_test.dart` on a platform runner; native continuity preflight and screen/audio observation on every target.
 - Real authorized provider compatibility, codec/native binary license audit, secure storage restart/deletion and native process log redaction.
 - Persistent macOS file grants (security-scoped bookmarks are not implemented), large-provider performance budgets, memory behavior under adversarial guides, hardware remote accessibility and window/input scaling.
