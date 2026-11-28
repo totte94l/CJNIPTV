@@ -64,6 +64,7 @@ jobs:
           disable-linux-hw-accel: false
           script: |
             flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
+            python3 tool/run_secure_storage_check.py emulator-5554
             flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
       - uses: actions/upload-artifact@v4
         with:
@@ -89,6 +90,8 @@ jobs:
       - run: flutter pub get
       - run: flutter build ${{ matrix.target }} --debug
       - run: flutter test integration_test/mock_flow_test.dart -d ${{ matrix.target }} --verbose
+      - name: Verify credentials across process restart
+        run: python tool/run_secure_storage_check.py ${{ matrix.target }}
       - name: Install FFmpeg on Windows
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress

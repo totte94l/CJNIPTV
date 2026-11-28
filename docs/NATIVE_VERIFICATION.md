@@ -18,9 +18,14 @@ CI runs this preflight separately from mock integration on each matching runner.
 python3 tool/run_native_check.py macos /tmp/cjn-test.mp4
 python tool/run_native_check.py windows C:/Temp/cjn-test.mp4
 flutter test integration_test/native_continuity_test.dart -d YOUR_ANDROID_TV_DEVICE --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
+python3 tool/run_secure_storage_check.py macos
+python tool/run_secure_storage_check.py windows
+python3 tool/run_secure_storage_check.py YOUR_ANDROID_TV_DEVICE
 ```
 
 Only run the matching host/device command. The macOS helper serves only the generated fixture over an ephemeral loopback HTTP port with byte-range support so sandbox file grants are not required. Windows reads the local generated file. Missing media is a failure, not a silent skip. The file also tests real platform secure storage with a unique synthetic key, verifies read-back, deletes only that test key, and verifies removal. It does not prove cross-process persistence. The decoder test uses real media_kit, checks advancing position, nonzero decoded video dimensions/audio channels, one open, unchanged coordinator identity and no stop/dispose/volume calls through all presentations and sections. It does **not** measure acoustic output, black frames or GPU surface loss; use the next section too.
+
+`run_secure_storage_check.py` additionally runs a write phase and a verify/delete phase in separate application processes with a fresh random synthetic key. CI runs it on each platform before decoding. It requires the same installation/data directory to persist between invocations; no production account is touched. If interrupted between phases, only the synthetic key remains in that test app's vault. Do not clear a user's entire vault to clean it up.
 
 ## Human-observed continuity
 
