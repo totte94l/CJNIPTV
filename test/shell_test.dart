@@ -279,6 +279,15 @@ void main() {
         for (final mode in Presentation.values) {
           p.present(mode);
           await tester.pumpAndSettle();
+          if (mode == Presentation.full) {
+            await tester.tap(find.byTooltip('Hide controls'));
+            await tester.pumpAndSettle();
+            expect(find.byTooltip('Mute'), findsNothing);
+            expect(find.text('Show controls'), findsOneWidget);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(find.byTooltip('Mute'), findsOneWidget);
+          }
         }
         tester.view.physicalSize = const Size(800, 800);
         await tester.pumpAndSettle();

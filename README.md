@@ -42,14 +42,17 @@ flutter run -d YOUR_ANDROID_TV_DEVICE --dart-define=TV=true
 Run only the command for your host/target. The Android composition is TV by default; `TV=true` also allows checking that composition on desktop. Demo mode does not pretend to play a channel without media. To exercise real decoding, supply permitted test media:
 
 ```sh
-bash tool/generate_test_media.sh /tmp/cjn-test.mp4
-flutter run -d macos --dart-define=TEST_MEDIA=file:///tmp/cjn-test.mp4
+mkdir -p /tmp/cjn-fixture
+bash tool/generate_test_media.sh /tmp/cjn-fixture/cjn-test.mp4
+python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/cjn-fixture
 ```
 
-For Windows, use `--dart-define=TEST_MEDIA=file:///C:/Temp/cjn-test.mp4`. For Android, use a device-readable file or serve the generated file on your local network:
+In a second terminal, run `flutter run -d macos --dart-define=TEST_MEDIA=http://127.0.0.1:8765/cjn-test.mp4`. Loopback HTTP avoids relying on a macOS sandbox grant for an arbitrary local file. On Windows, place the generated fixture at `C:/Temp/cjn-test.mp4` and use `--dart-define=TEST_MEDIA=file:///C:/Temp/cjn-test.mp4`.
+
+For Android, use a device-readable file or serve **only the dedicated synthetic fixture directory** on your permitted local network (stop the loopback server first if reusing its port):
 
 ```sh
-python3 -m http.server 8765 --bind 0.0.0.0 --directory /tmp
+python3 -m http.server 8765 --bind 0.0.0.0 --directory /tmp/cjn-fixture
 flutter run -d YOUR_ANDROID_TV_DEVICE --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
 ```
 
@@ -113,7 +116,7 @@ XMLTV requires a full timestamp and numeric offset (`20261025023000 +0200`); int
 One application-owned `PlaybackCoordinator` owns one native `Player` and one `VideoController`. A single video widget stays at the same tree position, with geometry changes for full-screen, TV overlay, split and mini layouts. Browsing state, guide highlights and focused channels never invoke tuning. Native commands are serialized; stale channel URL resolutions are rejected. Stream interruptions retry only the same channel twice (1 and 2 seconds), then show Retry/Browse. Stop, account changes and shutdown cancel recovery. Audio mute/volume are independent of presentation. Background/OS picture-in-picture behavior is not promised.
 
 - **Select/OK or Enter on a channel row explicitly tunes that channel.** Star buttons only change favorites. Channel/program search debounces input for 180 ms and matches all entered terms across channel name, category and resolved guide titles; stale worker results are rejected. Programs open details.
-- TV: directional navigation, visible focus, channel focus nodes retained per section, scroll positions via page storage; Back closes browsing to full-screen first. From full-screen, Back returns to browsing until browsing has been dismissed to the root player; another Back at that root asks before stopping playback and exiting. Hardware focus restoration and root Back behavior remain unverified.
+- TV: directional navigation, visible focus, channel focus nodes retained per section, scroll positions via page storage; Back closes browsing to full-screen first. Full-screen **Hide controls** leaves a focused **Show controls** action; Select/Enter reveals the toolbar without changing playback. From full-screen, Back returns to browsing until browsing has been dismissed to the root player; another Back at that root asks before stopping playback and exiting. Hardware focus restoration and root Back behavior remain unverified.
 - Desktop: mouse hover/scroll and keyboard navigation; Escape closes the current presentation. Narrow desktop windows use a mini-player. Playback controls expose Browse, Full screen, Mini player, Mute/volume, Favorite and Stop with accessible names.
 - No hover previews/autotune, hidden scheduled recording, mandatory account for demos, or credentials in normal UI.
 

@@ -76,6 +76,7 @@ class _LiveShellState extends State<LiveShell> {
   final focusedChannel = <String, String>{};
   final guideOffset = ValueNotifier<double>(0);
   bool _atTvRoot = false;
+  bool fullControlsVisible = true;
   @override
   void dispose() {
     search.dispose();
@@ -330,7 +331,18 @@ class _LiveShellState extends State<LiveShell> {
                           left: videoRect.left,
                           width: videoRect.width,
                           top: math.min(height - 60, videoRect.bottom - 58),
-                          child: _controls(mini),
+                          child: full && !fullControlsVisible
+                              ? Center(
+                                  child: TextButton.icon(
+                                    autofocus: true,
+                                    onPressed: () => setState(
+                                      () => fullControlsVisible = true,
+                                    ),
+                                    icon: const Icon(Icons.expand_less),
+                                    label: const Text('Show controls'),
+                                  ),
+                                )
+                              : _controls(mini),
                         ),
                       if (overlay)
                         Positioned(
@@ -778,6 +790,12 @@ class _LiveShellState extends State<LiveShell> {
             onPressed: () => run(p.stop),
             icon: const Icon(Icons.stop),
           ),
+          if (p.presentation == Presentation.full)
+            IconButton(
+              tooltip: 'Hide controls',
+              onPressed: () => setState(() => fullControlsVisible = false),
+              icon: const Icon(Icons.expand_more),
+            ),
         ],
       ),
     ),

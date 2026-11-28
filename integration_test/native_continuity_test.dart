@@ -155,6 +155,14 @@ void main() {
           state.navigate(route);
           await elapse(const Duration(milliseconds: 250));
         }
+        if (presentation == Presentation.full) {
+          await tester.tap(find.byTooltip('Hide controls'));
+          await tester.pump();
+          expect(find.text('Show controls'), findsOneWidget);
+          await elapse(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Show controls'));
+          await tester.pump();
+        }
         await elapse(const Duration(seconds: 2));
         final current = port.native.player.state.position;
         expect(current, greaterThan(position), reason: diagnostics());
