@@ -89,23 +89,31 @@ jobs:
           cache: true
       - run: python tool/bootstrap.py
       - run: flutter pub get
-      - run: flutter build ${{ matrix.target }} --debug
+      - id: build
+        run: flutter build ${{ matrix.target }} --debug
       - run: flutter test integration_test/mock_flow_test.dart -d ${{ matrix.target }} --verbose
       - name: Verify credentials across process restart
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
         run: python tool/run_secure_storage_check.py ${{ matrix.target }}
       - name: Install FFmpeg on Windows
-        if: runner.os == 'Windows'
+        id: windowsffmpeg
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.conclusion == 'success' }}
         run: choco install ffmpeg -y --no-progress
       - name: Ensure FFmpeg on macOS
-        if: runner.os == 'macOS'
+        id: macffmpeg
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.build.conclusion == 'success' }}
         run: command -v ffmpeg || brew install ffmpeg
       - name: Generate synthetic native fixture
+        id: media
+        if: ${{ !cancelled() && (steps.windowsffmpeg.conclusion == 'success' || steps.macffmpeg.conclusion == 'success') }}
         shell: bash
         run: bash tool/generate_test_media.sh "$RUNNER_TEMP/cjn-test.mp4"
       - name: Verify native decoder continuity
+        if: ${{ !cancelled() && steps.media.conclusion == 'success' }}
         shell: bash
         run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4"
       - name: Verify live HLS continuity
+        if: ${{ !cancelled() && steps.media.conclusion == 'success' }}
         shell: bash
         run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4" --live-hls
       - name: Collect macOS startup diagnostics
