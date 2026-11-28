@@ -1,0 +1,1466 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../core/models.dart';
+import '../features/accounts/provider.dart';
+import '../features/epg/xmltv.dart';
+import '../features/playback/coordinator.dart';
+import 'state.dart';
+
+const accent = Color(0xffb6f2d6);
+
+class TelevisionApp extends StatelessWidget {
+  const TelevisionApp({
+    super.key,
+    required this.state,
+    required this.video,
+    this.tv = false,
+  });
+  final AppState state;
+  final Widget video;
+  final bool tv;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'CJN · Live',
+    theme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: const Color(0xff0b1018),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: Brightness.dark,
+        surface: const Color(0xff141c28),
+        primary: accent,
+      ),
+      focusColor: accent.withValues(alpha: .22),
+      textTheme: tv
+          ? const TextTheme(
+              bodyMedium: TextStyle(fontSize: 18),
+              bodySmall: TextStyle(fontSize: 16),
+              titleMedium: TextStyle(fontSize: 22),
+              labelLarge: TextStyle(fontSize: 18),
+            )
+          : null,
+      inputDecorationTheme: const InputDecorationTheme(
+        border: OutlineInputBorder(),
+      ),
+      cardTheme: const CardThemeData(elevation: 0, color: Color(0xff182331)),
+    ),
+    home: LiveShell(state: state, video: video, tv: tv),
+  );
+}
+
+class LiveShell extends StatefulWidget {
+  const LiveShell({
+    super.key,
+    required this.state,
+    required this.video,
+    required this.tv,
+  });
+  final AppState state;
+  final Widget video;
+  final bool tv;
+  @override
+  State<LiveShell> createState() => _LiveShellState();
+}
+
+class _LiveShellState extends State<LiveShell> {
+  AppState get s => widget.state;
+  PlaybackCoordinator get p => s.playback;
+  final search = TextEditingController();
+  final scopes = <String, FocusScopeNode>{};
+  final channelFocus = <String, FocusNode>{};
+  final focusedChannel = <String, String>{};
+  final guideOffset = ValueNotifier<double>(0);
+  bool _atTvRoot = false;
+  @override
+  void dispose() {
+    search.dispose();
+    guideOffset.dispose();
+    for (final f in channelFocus.values) {
+      f.dispose();
+    }
+    for (final f in scopes.values) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  void dismiss() {
+    if (p.presentation == Presentation.overlay) {
+      _atTvRoot = widget.tv;
+      p.present(Presentation.full);
+    } else if (p.presentation == Presentation.full) {
+      if (widget.tv && _atTvRoot) {
+        unawaited(_confirmExit());
+      } else {
+        p.present(widget.tv ? Presentation.overlay : Presentation.split);
+      }
+    } else if (p.presentation == Presentation.mini) {
+      p.present(Presentation.split);
+    }
+  }
+
+  Future<void> _confirmExit() async {
+    final exit = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Exit CJN Live?'),
+        content: const Text('Playback will stop when you exit.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep watching'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Exit'),
+          ),
+        ],
+      ),
+    );
+    if (exit == true && mounted) {
+      await run(() async {
+        await p.stop();
+        await SystemNavigator.pop();
+      });
+    }
+  }
+
+  Future<void> run(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is AppFailure
+                ? e.message
+                : 'The operation could not complete. Check access and retry.',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([s, p]),
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth, height = box.maxHeight;
+        final full = p.presentation == Presentation.full;
+        final overlay = p.presentation == Presentation.overlay;
+        final mini =
+            p.presentation == Presentation.mini ||
+            (!widget.tv && width < 900 && !full && !overlay);
+        final side = widget.tv ? 112.0 : 88.0;
+        final contentWidth = overlay
+            ? math.min(width * .48, 650.0)
+            : (mini ? width - side : (width - side) * .53);
+        final videoRect = full || overlay
+            ? Rect.fromLTWH(0, 0, width, height)
+            : mini
+            ? Rect.fromLTWH(
+                math.max(side + 8, width - 328),
+                math.max(0, height - 202),
+                math.min(312, width - side - 16),
+                186,
+              )
+            : Rect.fromLTWH(
+                side + contentWidth + 20,
+                100,
+                math.max(0, width - side - contentWidth - 40),
+                math.max(150, (width - side - contentWidth - 40) * .5625),
+              );
+        return PopScope(
+          canPop: !full && !overlay && p.presentation != Presentation.mini,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) dismiss();
+          },
+          child: Shortcuts(
+            shortcuts: const {
+              SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+            },
+            child: Actions(
+              actions: {
+                DismissIntent: CallbackAction<DismissIntent>(
+                  onInvoke: (_) {
+                    dismiss();
+                    return null;
+                  },
+                ),
+              },
+              child: Scaffold(
+                body: SafeArea(
+                  child: Stack(
+                    children: [
+                      // This stays the first child, at one stable tree location in every layout.
+                      Positioned.fromRect(
+                        rect: videoRect,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            full || overlay ? 0 : 18,
+                          ),
+                          child: ColoredBox(
+                            color: Colors.black,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                widget.video,
+                                if (p.channel == null)
+                                  const Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.play_circle_outline,
+                                          size: 48,
+                                          color: accent,
+                                        ),
+                                        SizedBox(height: 16),
+                                        Text('Your next live moment'),
+                                        SizedBox(height: 8),
+                                        Text(
+                                          'Choose a channel to begin',
+                                          style: TextStyle(
+                                            color: Colors.white54,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (p.phase == PlaybackPhase.connecting ||
+                                    p.phase == PlaybackPhase.buffering ||
+                                    p.phase == PlaybackPhase.recovering)
+                                  const Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!full) ...[
+                        if (!overlay)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: side,
+                            child: _navigation(),
+                          ),
+                        Positioned(
+                          left: overlay ? null : side,
+                          right: overlay ? 0 : null,
+                          top: overlay ? 16 : 0,
+                          bottom: overlay
+                              ? 16
+                              : mini
+                              ? 210
+                              : 0,
+                          width: contentWidth,
+                          child: Material(
+                            color: const Color(0xf50f1722),
+                            borderRadius: BorderRadius.circular(
+                              overlay ? 20 : 0,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (overlay)
+                                  SizedBox(
+                                    height: 64,
+                                    child: _navigation(horizontal: true),
+                                  ),
+                                _heading(),
+                                if (s.busy || s.searching)
+                                  const LinearProgressIndicator(minHeight: 2),
+                                if (s.message != null)
+                                  Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Text(
+                                      s.message!,
+                                      style: const TextStyle(
+                                        color: Colors.amber,
+                                      ),
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: FocusScope(
+                                    node: scopes.putIfAbsent(
+                                      s.section,
+                                      FocusScopeNode.new,
+                                    ),
+                                    child: _content(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (!overlay || full)
+                        Positioned(
+                          left: videoRect.left + 10,
+                          right: math.max(0, width - videoRect.right + 10),
+                          top: videoRect.top + 8,
+                          child: Row(
+                            children: [
+                              if (p.channel != null) _LiveBadge(phase: p.phase),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  p.channel?.name ?? 'CJN / LIVE',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (!overlay || full)
+                        Positioned(
+                          left: videoRect.left,
+                          width: videoRect.width,
+                          top: math.min(height - 60, videoRect.bottom - 58),
+                          child: _controls(mini),
+                        ),
+                      if (overlay)
+                        Positioned(
+                          left: 20,
+                          bottom: 20,
+                          child: FilledButton.icon(
+                            onPressed: dismiss,
+                            icon: const Icon(Icons.close),
+                            label: const Text('Close browsing'),
+                          ),
+                        ),
+                      if (p.error != null)
+                        Positioned(
+                          left: videoRect.left + 12,
+                          top: videoRect.top + 50,
+                          width: math.max(
+                            100,
+                            math.min(videoRect.width - 24, 420),
+                          ),
+                          child: Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(p.error!),
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      TextButton(
+                                        onPressed: () => run(p.retry),
+                                        child: const Text('Retry'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => p.present(
+                                          widget.tv
+                                              ? Presentation.overlay
+                                              : Presentation.split,
+                                        ),
+                                        child: const Text('Browse'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (!full && !overlay && !mini)
+                        Positioned(
+                          left: videoRect.left,
+                          top: videoRect.bottom + 24,
+                          width: videoRect.width,
+                          child: _nowPlaying(),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  Widget _navigation({bool horizontal = false}) {
+    const names = ['Channels', 'Favorites', 'Search', 'Guide', 'Settings'];
+    const icons = [
+      Icons.live_tv,
+      Icons.star_border,
+      Icons.search,
+      Icons.view_timeline_outlined,
+      Icons.tune,
+    ];
+    final items = List.generate(
+      names.length,
+      (i) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 3),
+        child: IconButton(
+          autofocus: i == 0,
+          tooltip: names[i],
+          isSelected: s.section == names[i],
+          style: IconButton.styleFrom(
+            backgroundColor: s.section == names[i]
+                ? accent.withValues(alpha: .14)
+                : Colors.transparent,
+            foregroundColor: s.section == names[i] ? accent : Colors.white60,
+            minimumSize: Size(widget.tv ? 66 : 54, widget.tv ? 60 : 50),
+          ),
+          onPressed: () {
+            if (names[i] != 'Search') {
+              search.clear();
+              s.search('');
+            }
+            s.navigate(names[i]);
+          },
+          icon: Icon(icons[i]),
+        ),
+      ),
+    );
+    return horizontal
+        ? Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: items)
+        : Column(
+            children: [
+              const SizedBox(height: 24),
+              const Text(
+                'CJN',
+                style: TextStyle(
+                  letterSpacing: 4,
+                  color: accent,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 32),
+              ...items,
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  widget.tv ? 'TV' : 'LIVE',
+                  style: const TextStyle(fontSize: 10, color: Colors.white38),
+                ),
+              ),
+            ],
+          );
+  }
+
+  Widget _heading() => Padding(
+    padding: EdgeInsets.fromLTRB(widget.tv ? 28 : 20, 24, 16, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.demo ? 'DEMO COLLECTION' : 'YOUR TELEVISION',
+          style: const TextStyle(color: accent, fontSize: 10, letterSpacing: 2),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                s.section,
+                style: TextStyle(
+                  fontSize: widget.tv ? 32 : 28,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh channels',
+              onPressed: s.busy ? null : () => run(s.refresh),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        if (s.section == 'Channels' ||
+            s.section == 'Favorites' ||
+            s.section == 'Guide')
+          SizedBox(
+            height: 42,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: s.categories.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, i) => ChoiceChip(
+                label: Text(s.categories[i]),
+                selected: s.category == s.categories[i],
+                onSelected: (_) => s.filter(s.categories[i]),
+              ),
+            ),
+          ),
+        if (s.section == 'Search')
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: TextField(
+              controller: search,
+              onChanged: s.search,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Channels, categories, programs',
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+  Widget _content() {
+    if (s.section == 'Settings') return _settings();
+    final visible = s.visible;
+    if (visible.isEmpty)
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            s.searching
+                ? 'Searching…'
+                : s.busy
+                ? 'Loading channels…'
+                : s.section == 'Favorites'
+                ? 'Your favorites will appear here. Use the star beside any channel.'
+                : 'No matching channels. Try another category or search.',
+          ),
+        ),
+      );
+    return ListView.builder(
+      key: PageStorageKey('${s.section}:${s.category}'),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+      itemCount: visible.length,
+      itemBuilder: (context, i) {
+        final c = visible[i];
+        final programs = s.guide(c);
+        final current = programs
+            .where((p) => p.current(s.clock().toUtc()))
+            .firstOrNull;
+        final playing = p.channel?.id == c.id;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: playing
+                  ? accent.withValues(alpha: .10)
+                  : const Color(0xff172130),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: playing
+                    ? accent.withValues(alpha: .5)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Column(
+              children: [
+                ListTile(
+                  focusNode: channelFocus.putIfAbsent(
+                    '${s.section}:${c.id}',
+                    FocusNode.new,
+                  ),
+                  onFocusChange: (focused) {
+                    if (focused) focusedChannel[s.section] = c.id;
+                  },
+                  autofocus: focusedChannel[s.section] == c.id,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  minVerticalPadding: widget.tv ? 18 : 6,
+                  leading: Container(
+                    width: 42,
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.primaries[i % Colors.primaries.length]
+                              .withValues(alpha: .4),
+                          const Color(0xff263444),
+                        ],
+                      ),
+                    ),
+                    child: Text(
+                      c.name
+                          .substring(0, math.min(2, c.name.length))
+                          .toUpperCase(),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  title: Text(
+                    c.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    '${playing ? '${playbackLabel(p.phase)} · ' : ''}${current?.title ?? c.category}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  // Documented explicit row activation is the only browsing tune path.
+                  onTap: () => run(() => s.watch(c)),
+                  trailing: IconButton(
+                    tooltip: s.store.favorites.contains(c.id)
+                        ? 'Remove favorite ${c.name}'
+                        : 'Favorite ${c.name}',
+                    onPressed: () => run(() => s.favorite(c)),
+                    icon: Icon(
+                      s.store.favorites.contains(c.id)
+                          ? Icons.star
+                          : Icons.star_border,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                if (s.section == 'Guide' ||
+                    s.section == 'Search' && s.query.isNotEmpty)
+                  _programs(c, programs),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _programs(Channel c, List<Program> programs) {
+    final now = s.clock().toUtc();
+    final start = DateTime.utc(now.year, now.month, now.day, now.hour);
+    final displayed = programs
+        .where(
+          (p) =>
+              p.end.isAfter(start) &&
+              p.start.isBefore(start.add(const Duration(hours: 6))),
+        )
+        .toList();
+    if (displayed.isEmpty)
+      return Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'No guide available',
+                style: TextStyle(color: Colors.white54),
+              ),
+            ),
+            TextButton(
+              onPressed: () => _mapping(c),
+              child: const Text('Map guide'),
+            ),
+          ],
+        ),
+      );
+    return SizedBox(
+      height: 120,
+      child: _GuideScroller(
+        offset: guideOffset,
+        child: SizedBox(
+          width: 1080,
+          child: Stack(
+            children: [
+              for (var i = 0; i < 6; i++)
+                Positioned(
+                  left: i * 180,
+                  top: 0,
+                  child: Text(
+                    _time(start.add(Duration(hours: i))),
+                    style: const TextStyle(color: Colors.white38, fontSize: 10),
+                  ),
+                ),
+              for (final program in displayed)
+                Positioned(
+                  left: math.max(
+                    0,
+                    program.start.difference(start).inMinutes * 3.0,
+                  ),
+                  top: 22,
+                  width: math.max(
+                    30,
+                    program.end
+                                .difference(
+                                  program.start.isBefore(start)
+                                      ? start
+                                      : program.start,
+                                )
+                                .inMinutes *
+                            3.0 -
+                        4,
+                  ),
+                  height: 74,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: program.current(now)
+                          ? accent.withValues(alpha: .15)
+                          : Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: () => _details(c, program),
+                    child: Text(
+                      program.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: now.difference(start).inMinutes * 3.0,
+                top: 16,
+                bottom: 4,
+                child: IgnorePointer(child: Container(width: 2, color: accent)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _controls(bool mini) => Material(
+    color: const Color(0xc0090e16),
+    borderRadius: BorderRadius.circular(12),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            tooltip: 'Browse',
+            onPressed: () => p.present(
+              widget.tv ? Presentation.overlay : Presentation.split,
+            ),
+            icon: const Icon(Icons.grid_view),
+          ),
+          IconButton(
+            tooltip: 'Full screen',
+            onPressed: () => p.present(Presentation.full),
+            icon: const Icon(Icons.fullscreen),
+          ),
+          IconButton(
+            tooltip: 'Mini player',
+            onPressed: () => p.present(Presentation.mini),
+            icon: const Icon(Icons.picture_in_picture_alt),
+          ),
+          IconButton(
+            tooltip: p.muted ? 'Unmute' : 'Mute',
+            onPressed: () => run(p.toggleMute),
+            icon: Icon(p.muted ? Icons.volume_off : Icons.volume_up),
+          ),
+          if (!mini)
+            SizedBox(
+              width: 100,
+              child: Slider(
+                semanticFormatterCallback: (v) => 'Volume ${v.round()} percent',
+                value: p.volume,
+                max: 100,
+                onChanged: (v) => run(() => p.setVolume(v)),
+              ),
+            ),
+          if (!mini && p.channel != null)
+            IconButton(
+              tooltip: 'Favorite playing channel',
+              onPressed: () => run(() => s.favorite(p.channel!)),
+              icon: const Icon(Icons.star_border),
+            ),
+          IconButton(
+            tooltip: 'Stop',
+            onPressed: () => run(p.stop),
+            icon: const Icon(Icons.stop),
+          ),
+        ],
+      ),
+    ),
+  );
+  Widget _nowPlaying() {
+    final c = p.channel;
+    final current = c == null
+        ? null
+        : s.guide(c).where((x) => x.current(s.clock().toUtc())).firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'ON NOW',
+          style: TextStyle(color: accent, fontSize: 10, letterSpacing: 2),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          current?.title ??
+              (s.demo ? 'A place for your live television' : 'Live television'),
+          style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w500),
+        ),
+        const SizedBox(height: 12),
+        if (current != null) ...[
+          LinearProgressIndicator(value: current.progress(s.clock().toUtc())),
+          const SizedBox(height: 12),
+          Text(
+            '${_time(current.start)} – ${_time(current.end)}',
+            style: const TextStyle(color: Colors.white54),
+          ),
+        ],
+        const SizedBox(height: 16),
+        Text(
+          current?.description ??
+              'Browse freely. Select a channel to watch. Your stream stays with you.',
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white60),
+        ),
+      ],
+    );
+  }
+
+  String _time(DateTime date) {
+    final t = date.toLocal();
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _details(Channel c, Program program) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(program.title),
+      content: SizedBox(
+        width: 420,
+        child: Text(
+          '${c.name}\n${_time(program.start)} – ${_time(program.end)}\n\n${program.description}\n\nSource: ${program.source == 'provider' ? 'Provider' : 'External guide'}',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+        if (program.current(s.clock().toUtc()))
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(context);
+              unawaited(run(() => s.watch(c)));
+            },
+            child: const Text('Watch channel'),
+          ),
+      ],
+    ),
+  );
+  Widget _settings() => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      const Text(
+        'Connection',
+        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        s.demo
+            ? 'Demo · synthetic channels and guide. No media is bundled.'
+            : 'Xtream account connected. Credentials are held in secure storage.',
+      ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        children: [
+          FilledButton.icon(
+            onPressed: _account,
+            icon: const Icon(Icons.add_link),
+            label: const Text('Connect account'),
+          ),
+          if (!s.demo || s.store.data['account'] != null)
+            OutlinedButton(
+              onPressed: () => run(s.removeAccount),
+              child: const Text('Remove account'),
+            ),
+          OutlinedButton(
+            onPressed: () => p.present(
+              widget.tv ? Presentation.overlay : Presentation.split,
+            ),
+            child: const Text('Browse layout'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 30),
+      const Text(
+        'Program guide sources',
+        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Explicit mapping → provider → one exact external EPG identifier. Names are suggestions only.',
+      ),
+      const SizedBox(height: 14),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          FilledButton.tonal(
+            onPressed: _sourceUrl,
+            child: const Text('Add URL'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => run(() async {
+              final selected = await openFile(
+                acceptedTypeGroups: [
+                  const XTypeGroup(
+                    label: 'XMLTV',
+                    extensions: ['xml', 'xmltv', 'gz'],
+                  ),
+                ],
+              );
+              if (selected != null)
+                await s.addSource(selected.name, selected.path, file: true);
+            }),
+            child: const Text('Import file'),
+          ),
+          OutlinedButton(
+            onPressed: _chooseMapping,
+            child: const Text('Channel mapping'),
+          ),
+        ],
+      ),
+      for (final entry in s.sources.entries)
+        _sourceCard(entry.key, Map<String, dynamic>.from(entry.value as Map)),
+      const SizedBox(height: 30),
+      const Text('Controls', style: TextStyle(fontSize: 20)),
+      const SizedBox(height: 8),
+      const Text(
+        'Select / Enter activates a channel row and starts playback. Focusing, hovering and scrolling never tune. Guide entries open details. Escape / Back closes a presentation. Use Tab or directional keys to reach controls.',
+      ),
+      const SizedBox(height: 20),
+      Text(
+        s.store.warning ??
+            'Viewing data stays on this device. Telemetry is off.',
+      ),
+    ],
+  );
+  String _updatedAt(Object? value) {
+    final date = DateTime.tryParse('$value')?.toLocal();
+    if (date == null) return 'Never';
+    final localizations = MaterialLocalizations.of(context);
+    return '${localizations.formatMediumDate(date)}, ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}';
+  }
+
+  Widget _sourceCard(String id, Map<String, dynamic> config) => Card(
+    margin: const EdgeInsets.only(top: 16),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('${config['name']}'),
+            subtitle: Text(
+              'Last success: ${_updatedAt(config['updated'])}\nRefresh every ${config['hours']} hours while open',
+            ),
+            value: config['enabled'] != false,
+            onChanged: (v) => run(() => s.configureSource(id, enabled: v)),
+          ),
+          if (s.refreshingSources.contains(id)) const LinearProgressIndicator(),
+          if (s.sourceErrors[id] != null)
+            Text(
+              s.sourceErrors[id]!,
+              style: const TextStyle(color: Colors.amber),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: s.refreshingSources.contains(id)
+                    ? null
+                    : () => run(() => s.refreshSource(id)),
+                child: const Text('Refresh'),
+              ),
+              TextButton(
+                onPressed: () => _editSource(id, config),
+                child: const Text('Edit name / cadence'),
+              ),
+              TextButton(
+                onPressed: () => run(() => s.removeSource(id)),
+                child: const Text('Remove'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+  Future<void> _account() async {
+    final url = TextEditingController(),
+        username = TextEditingController(),
+        password = TextEditingController();
+    var http = false, saving = false;
+    var format = 'ts';
+    String? error;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Connect your provider'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: url,
+                    decoration: const InputDecoration(
+                      labelText: 'Server URL',
+                      hintText: 'https://tv.example.invalid/prefix',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: username,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Username'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: password,
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Password'),
+                  ),
+                  DropdownButton<String>(
+                    value: format,
+                    items: const [
+                      DropdownMenuItem(value: 'ts', child: Text('MPEG-TS')),
+                      DropdownMenuItem(value: 'm3u8', child: Text('HLS')),
+                    ],
+                    onChanged: saving ? null : (v) => update(() => format = v!),
+                  ),
+                  CheckboxListTile(
+                    value: http,
+                    onChanged: saving ? null : (v) => update(() => http = v!),
+                    title: const Text('Allow unencrypted HTTP'),
+                    subtitle: const Text(
+                      'Your credentials and stream can be read in transit.',
+                    ),
+                  ),
+                  if (saving) const LinearProgressIndicator(),
+                  if (error != null)
+                    Text(error!, style: const TextStyle(color: Colors.amber)),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      update(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        await s.connect(
+                          XtreamAccount(
+                            url.text,
+                            username.text,
+                            password.text,
+                            allowHttp: http,
+                            format: format,
+                          ),
+                        );
+                        if (context.mounted) Navigator.pop(context);
+                      } catch (e) {
+                        if (context.mounted)
+                          update(() {
+                            saving = false;
+                            error = e is AppFailure
+                                ? e.message
+                                : 'Connection could not be saved. Check network and secure storage.';
+                          });
+                      }
+                    },
+              child: Text(
+                p.channel == null ? 'Connect' : 'Connect and stop playback',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    url.dispose();
+    username.dispose();
+    password.dispose();
+  }
+
+  Future<void> _sourceUrl() async {
+    final name = TextEditingController(), location = TextEditingController();
+    var http = false;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Add XMLTV URL'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Source name'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: location,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'HTTPS XML or gzip URL',
+                  ),
+                ),
+                CheckboxListTile(
+                  title: const Text(
+                    'Allow HTTP: source credentials are exposed in transit',
+                  ),
+                  value: http,
+                  onChanged: (v) => update(() => http = v!),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                // Validate before closing. All further source status appears in its card.
+                try {
+                  safeUrl(location.text, allowHttp: http);
+                } catch (_) {
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Enter a valid HTTPS URL, or explicitly allow HTTP.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                final n = name.text, l = location.text;
+                Navigator.pop(context);
+                unawaited(run(() => s.addSource(n, l, allowHttp: http)));
+              },
+              child: const Text('Import'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    location.dispose();
+  }
+
+  Future<void> _editSource(String id, Map<String, dynamic> config) async {
+    final name = TextEditingController(text: '${config['name']}');
+    var hours = config['hours'] as int? ?? 24;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Guide settings'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              DropdownButton<int>(
+                value: hours,
+                items: {1, 6, 12, 24, 48, 168, hours}
+                    .map(
+                      (h) => DropdownMenuItem(
+                        value: h,
+                        child: Text('Every $h hours'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (h) => update(() => hours = h!),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final n = name.text;
+                Navigator.pop(context);
+                unawaited(
+                  run(() => s.configureSource(id, name: n, hours: hours)),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+  }
+
+  Future<void> _chooseMapping() => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Choose an IPTV channel'),
+      content: SizedBox(
+        width: 500,
+        height: 450,
+        child: ListView.builder(
+          itemCount: s.channels.length,
+          itemBuilder: (_, i) {
+            final c = s.channels[i];
+            return ListTile(
+              title: Text(c.name),
+              subtitle: Text(
+                s.mappings[c.id] == null
+                    ? 'Automatic precedence'
+                    : 'Explicit mapping',
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                unawaited(_mapping(c));
+              },
+            );
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+  Future<void> _mapping(Channel c) async {
+    var query = '';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          final matches =
+              <
+                ({String value, String label, GuideData data, String channel})
+              >[];
+          for (final source in s.external.entries) {
+            for (final channel in source.value.channels.entries) {
+              if (!'${channel.value} ${channel.key}'.toLowerCase().contains(
+                query.toLowerCase(),
+              ))
+                continue;
+              matches.add((
+                value: '${source.key}|${channel.key}',
+                label:
+                    '${channel.value} · ${(s.sources[source.key] as Map?)?['name'] ?? 'Guide'}',
+                data: source.value,
+                channel: channel.key,
+              ));
+            }
+          }
+          final current = s.mappings[c.id];
+          final valid =
+              current == null ||
+              s.external.entries.any(
+                (source) => source.value.channels.keys.any(
+                  (key) => '${source.key}|$key' == current,
+                ),
+              );
+          return AlertDialog(
+            title: Text('Guide for ${c.name}'),
+            content: SizedBox(
+              width: 560,
+              height: 480,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    current == null
+                        ? 'Using automatic precedence'
+                        : valid
+                        ? 'An explicit mapping is active'
+                        : 'Mapping unavailable: source disabled or identifier removed. Clear or reassign.',
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      unawaited(run(() => s.mapChannel(c, null)));
+                    },
+                    child: const Text('Clear explicit mapping'),
+                  ),
+                  TextField(
+                    onChanged: (v) => update(() => query = v),
+                    decoration: const InputDecoration(
+                      labelText: 'Search XMLTV channels',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: matches.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No matching XMLTV channels. Import or enable a source.',
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: matches.length,
+                            itemBuilder: (_, i) {
+                              final m = matches[i];
+                              final preview = m.data
+                                  .forChannel(m.channel)
+                                  .where(
+                                    (p) => p.end.isAfter(s.clock().toUtc()),
+                                  )
+                                  .firstOrNull;
+                              final suggestion =
+                                  normalized(c.name) ==
+                                  normalized(m.data.channels[m.channel] ?? '');
+                              return ListTile(
+                                title: Text(m.label),
+                                subtitle: Text(
+                                  '${suggestion ? 'Name suggestion · verify before assigning\n' : ''}${preview?.title ?? 'No upcoming programs'}',
+                                ),
+                                trailing: current == m.value
+                                    ? const Icon(Icons.check, color: accent)
+                                    : null,
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  unawaited(
+                                    run(() => s.mapChannel(c, m.value)),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _GuideScroller extends StatefulWidget {
+  const _GuideScroller({required this.offset, required this.child});
+  final ValueNotifier<double> offset;
+  final Widget child;
+  @override
+  State<_GuideScroller> createState() => _GuideScrollerState();
+}
+
+class _GuideScrollerState extends State<_GuideScroller> {
+  late final ScrollController controller;
+  bool following = false;
+  @override
+  void initState() {
+    super.initState();
+    controller = ScrollController(
+      initialScrollOffset: widget.offset.value,
+      keepScrollOffset: false,
+    )..addListener(publish);
+    widget.offset.addListener(follow);
+  }
+
+  void publish() {
+    if (!following &&
+        controller.hasClients &&
+        widget.offset.value != controller.offset) {
+      widget.offset.value = controller.offset;
+    }
+  }
+
+  void follow() {
+    if (!controller.hasClients || !controller.position.hasContentDimensions)
+      return;
+    final target = widget.offset.value
+        .clamp(0.0, controller.position.maxScrollExtent)
+        .toDouble();
+    if ((target - controller.offset).abs() < .5) return;
+    following = true;
+    controller.jumpTo(target);
+    following = false;
+  }
+
+  @override
+  void dispose() {
+    widget.offset.removeListener(follow);
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: controller,
+    scrollDirection: Axis.horizontal,
+    child: widget.child,
+  );
+}
+
+String playbackLabel(PlaybackPhase phase) => switch (phase) {
+  PlaybackPhase.idle => 'Ready',
+  PlaybackPhase.connecting => 'Connecting',
+  PlaybackPhase.playing => 'Playing',
+  PlaybackPhase.buffering => 'Buffering',
+  PlaybackPhase.recovering => 'Reconnecting',
+  PlaybackPhase.stopped => 'Stopped',
+  PlaybackPhase.failed => 'Unavailable',
+};
+
+class _LiveBadge extends StatelessWidget {
+  const _LiveBadge({required this.phase});
+  final PlaybackPhase phase;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+    decoration: BoxDecoration(
+      color: phase == PlaybackPhase.playing ? accent : Colors.amber,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Text(
+      phase == PlaybackPhase.playing
+          ? 'LIVE'
+          : playbackLabel(phase).toUpperCase(),
+      key: const ValueKey('playback-status'),
+      style: const TextStyle(
+        color: Color(0xff0b1018),
+        fontSize: 9,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 1,
+      ),
+    ),
+  );
+}

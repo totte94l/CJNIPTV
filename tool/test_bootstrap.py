@@ -1,0 +1,41 @@
+"""SDK-independent tests of manifest/entitlement generation. Not platform builds."""
+import pathlib
+import plistlib
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from bootstrap import configure, A
+
+
+class BootstrapTests(unittest.TestCase):
+    def test_configuration_is_idempotent_and_preserves_native_entries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            manifest = root / 'android/app/src/main/AndroidManifest.xml'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<application android:name="${applicationName}"><activity android:name=".MainActivity">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity></application></manifest>''')
+            for mode in ['DebugProfile', 'Release']:
+                path = root / f'macos/Runner/{mode}.entitlements'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(plistlib.dumps({'com.apple.security.app-sandbox': True}))
+            configure(root)
+            configure(root)
+            doc = ET.parse(manifest).getroot()
+            self.assertEqual(len(doc.findall('uses-permission')), 1)
+            self.assertEqual(len(doc.findall('uses-feature')), 2)
+            categories = doc.findall('application/activity/intent-filter/category')
+            self.assertEqual(len(categories), 2)
+            self.assertIn('android.intent.category.LEANBACK_LAUNCHER', [c.get(A + 'name') for c in categories])
+            self.assertEqual(doc.find('application').get(A + 'name'), '${applicationName}')
+            for mode in ['DebugProfile', 'Release']:
+                data = plistlib.loads((root / f'macos/Runner/{mode}.entitlements').read_bytes())
+                self.assertTrue(data['com.apple.security.app-sandbox'])
+                self.assertTrue(data['com.apple.security.network.client'])
+                self.assertEqual(data['keychain-access-groups'], ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)'])
+
+
+if __name__ == '__main__':
+    unittest.main()

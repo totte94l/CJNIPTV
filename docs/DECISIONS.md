@@ -1,0 +1,27 @@
+# Implementation decisions
+
+## One owner, one surface
+
+The application lifetime owns PlaybackCoordinator → NativePlayer → media_kit Player/VideoController. Linked guide strip controllers share horizontal time position while rows remain virtualized. The shell keeps the video subtree as the first Stack child and changes its positioned rectangle. No route/card/guide widget allocates or disposes a decoder. Presentation state has no player commands. Generation counters guard stream lookups and serialized native commands ensure the latest requested tune/Stop ultimately wins. Player signals are accepted only for the active generation; native event provenance still depends on backend ordering. Unit tests exercise resolver races; device checks must establish native continuity.
+
+media_kit was selected after reviewing its primary README and versioned package sources: Android/macOS/Windows video/audio and persistent texture rendering are documented, the Dart wrapper is MIT, native libmpv/FFmpeg binaries are provided by platform packages. Rendering behavior and exact native licenses remain release gates. This selection is provisional until target validation; it is not evidence of platform support. No alternate backend is added prematurely.
+
+## Explicit ChangeNotifier state
+
+AppState owns catalog/guide/preferences/navigation, and PlaybackCoordinator owns playback independently. Provider, player, clock, transport, vault and persistent store are injected. Flutter's built-in listeners keep dependency count small. Widgets receive domain objects and invoke explicit operations. Presentation is a layout choice, not a navigation side effect. Channel-row activation is explicitly documented as Watch; guide cards open details.
+
+## Recoverable structured storage
+
+Versioned JSON in application support storage is appropriate for the initial slice, avoids a database/native migration dependency, and supports atomic snapshots with a previous copy. Writes are serialized. Schema 0 migrates to 1 without renaming its existing keys; future unknown schemas fail without being overwritten. Credentials and complete private source locations are exclusively in platform-backed secure storage. JSON snapshot size, indexing and migration to a database should be driven by measured provider-scale performance, not claimed adequate without evidence.
+
+## Bounded guide ingestion
+
+Common UTC Program models unify provider and external data. XML/gzip imports run in an isolate that can be killed on deadline. Input/expansion/row/horizon bounds control resource usage; a bounded DOM is chosen for simplicity. DTD/entity declarations are rejected before parsing. New data is persisted before replacing the active external guide. Explicit mapping wins even if invalid (surfaced for repair); fallback never overrides a user's choice. Name normalization produces suggestions, never hidden assignments. Timestamp offsets are mandatory rather than guessed. Missing ends, collisions, overlaps and gaps have deterministic rules documented in README and fixtures.
+
+## Native runners
+
+The initial repository contains no runner projects. A pinned Flutter generator plus an idempotent Python configuration step establishes Android TV manifest and macOS network/file/keychain permissions. Existing native directories are never replaced. Generation succeeded using a pinned Cirrus Labs Flutter container from the permitted registry; generated runners and the actual pub lockfile must be reviewed alongside native build results. CI repeats this setup to expose configuration failures rather than skipping platform jobs. Debug artifacts are not distribution packages; signing/notarization is separate.
+
+## Indexed guide and worker search
+
+GuideData builds an immutable channel index during import/restoration, so a row resolves one channel's programs rather than filtering every program in a source. Cached guide restoration and JSON encoding/decoding run off the UI isolate. Search creates a cached text index in a worker, debounces input for 180 ms, matches all terms across channel/category/resolved titles, and rejects results if query/data generation changed. Source/mapping/catalog refresh invalidates the index. The synthetic benchmark records development timings and memory; it is not proof of frame/audio continuity or a target hardware budget.

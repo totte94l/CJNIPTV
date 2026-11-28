@@ -1,0 +1,121 @@
+// Deliberately separate from mock CI. Requires a real target and permitted media.
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:media_kit/media_kit.dart' show MediaKit;
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:http/http.dart' as http;
+import 'package:cjn_iptv/app/shell.dart';
+import 'package:cjn_iptv/app/state.dart';
+import 'package:cjn_iptv/core/network.dart';
+import 'package:cjn_iptv/core/storage.dart';
+import 'package:cjn_iptv/features/accounts/provider.dart';
+import 'package:cjn_iptv/features/playback/coordinator.dart';
+import 'package:cjn_iptv/features/playback/native_player.dart';
+import '../test/support.dart' show MemoryVault;
+
+class CountingNative implements PlayerPort {
+  CountingNative(this.native);
+  final NativePlayer native;
+  int opens = 0, stops = 0, volumes = 0, disposals = 0;
+  @override
+  Stream<PlayerSignal> get signals => native.signals;
+  @override
+  Future<void> open(Uri uri) {
+    opens++;
+    return native.open(uri);
+  }
+
+  @override
+  Future<void> stop() {
+    stops++;
+    return native.stop();
+  }
+
+  @override
+  Future<void> volume(double value) {
+    volumes++;
+    return native.volume(value);
+  }
+
+  @override
+  Future<void> dispose() {
+    disposals++;
+    return native.dispose();
+  }
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'native decoder advances while the same surface traverses all presentations',
+    (tester) async {
+      const media = String.fromEnvironment('TEST_MEDIA');
+      expect(
+        media,
+        isNotEmpty,
+        reason:
+            'Set TEST_MEDIA to your generated local file or deterministic local HTTP stream.',
+      );
+      MediaKit.ensureInitialized();
+      final port = CountingNative(NativePlayer());
+      final coordinator = PlaybackCoordinator(port);
+      final client = http.Client();
+      final dir = await Directory.systemTemp.createTemp('cjn-native-');
+      final state = AppState(
+        store: LocalStore(File('${dir.path}/state.json')),
+        vault: MemoryVault(),
+        http: BoundedHttp(client),
+        playback: coordinator,
+        provider: MockProvider(media: media),
+      );
+      await state.start();
+      await tester.pumpWidget(
+        TelevisionApp(
+          state: state,
+          tv: Platform.isAndroid,
+          video: Video(
+            controller: port.native.video,
+            controls: NoVideoControls,
+          ),
+        ),
+      );
+      await state.watch(state.channels.first);
+      for (var i = 0; i < 40 && !port.native.player.state.playing; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      expect(port.native.player.state.playing, isTrue);
+      final identity = coordinator.session;
+      var position = port.native.player.state.position;
+      for (final presentation in Presentation.values) {
+        coordinator.present(presentation);
+        for (final route in ['Channels', 'Favorites', 'Search', 'Guide']) {
+          state.navigate(route);
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        await tester.pump(const Duration(seconds: 2));
+        final current = port.native.player.state.position;
+        expect(current, greaterThan(position));
+        position = current;
+        expect(port.native.player.state.videoParams.w, greaterThan(0));
+        expect(
+          port.native.player.state.audioParams.channelCount,
+          greaterThan(0),
+        );
+        expect(coordinator.session, identity);
+        expect(port.opens, 1);
+        expect(port.stops, 0);
+        expect(port.volumes, 0);
+        expect(port.disposals, 0);
+      }
+      // Decoded audio parameters and advancing time are not acoustic/surface proof.
+      // Complete the visual/audible checklist in docs/NATIVE_VERIFICATION.md too.
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+      await coordinator.shutdown();
+      client.close();
+      await dir.delete(recursive: true);
+    },
+  );
+}

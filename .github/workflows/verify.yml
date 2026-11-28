@@ -1,0 +1,98 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - run: python3 tool/bootstrap.py
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test integration_test tool
+      - run: flutter analyze
+      - run: flutter test --coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          cache: true
+      - run: python3 tool/bootstrap.py
+      - run: flutter pub get
+      - run: flutter build apk --debug --dart-define=TV=true
+      - run: python3 tool/verify_tv_apk.py build/app/outputs/flutter-apk/app-debug.apk
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: bash tool/generate_test_media.sh "$RUNNER_TEMP/cjn-test.mp4"
+      - name: Serve synthetic native fixture
+        run: python3 -m http.server 8765 --bind 0.0.0.0 --directory "$RUNNER_TEMP" > "$RUNNER_TEMP/media-server.log" 2>&1 &
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: android-tv
+          arch: x86_64
+          profile: tv_1080p
+          script: |
+            flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
+            flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          cache: true
+      - run: python tool/bootstrap.py
+      - run: flutter pub get
+      - run: flutter build ${{ matrix.target }} --debug
+      - run: flutter test integration_test/mock_flow_test.dart -d ${{ matrix.target }}
+      - name: Install FFmpeg on Windows
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Ensure FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: Generate synthetic native fixture
+        shell: bash
+        run: bash tool/generate_test_media.sh "$RUNNER_TEMP/cjn-test.mp4"
+      - name: Verify native decoder continuity
+        shell: bash
+        run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ${{ matrix.target }}-debug
+          path: build/${{ matrix.target }}/**/Debug/**

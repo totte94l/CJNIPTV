@@ -1,0 +1,47 @@
+# Native playback release gate
+
+**Not run on any target.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. This checklist is mandatory before stating the playback contract is satisfied.
+
+## Prepare a permitted deterministic source
+
+Run `bash tool/generate_test_media.sh /tmp/cjn-test.mp4` on a host with FFmpeg. The output is 120 seconds of synthetic moving test patterns and a 440 Hz AAC tone, H.264 1280×720 at 30 fps. It contains no provider media. `ffprobe` should show video H.264 and audio AAC/48 kHz.
+
+Use a local file on desktop (`file:///C:/Temp/cjn-test.mp4`, `file:///tmp/cjn-test.mp4`). Android can use a device-readable file or an HTTP server on a permitted LAN; emulator host alias is `10.0.2.2`. For macOS sandboxed local-file access, select a permitted path or use a local HTTP test server; OS sandbox permissions must not be disabled to hide a failure.
+
+For a live/HLS verification, generate synthetic HLS segments using FFmpeg's lavfi sources, `-re`, `libx264`, `aac`, `-f hls -hls_time 2 -hls_list_size 6`, and serve the output directory over a permitted local HTTP server. Do not use subscription media as a test fixture. Repeat both the deterministic file and the live source checks; finite-file playback alone does not establish live reconnect behavior.
+
+## Automated native preflight
+
+CI is configured to attempt this preflight separately from mock integration on each matching runner; these jobs have not yet completed. After normal setup, it can also be run on each actual target:
+
+```sh
+python3 tool/run_native_check.py macos /tmp/cjn-test.mp4
+python tool/run_native_check.py windows C:/Temp/cjn-test.mp4
+flutter test integration_test/native_continuity_test.dart -d YOUR_ANDROID_TV_DEVICE --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
+```
+
+Only run the matching host/device command. The desktop helper serves only the generated fixture over an ephemeral loopback HTTP port so macOS sandbox file grants are not required. Missing media is a failure, not a silent skip. This test uses real media_kit, checks advancing position, nonzero decoded video dimensions/audio channels, one open, unchanged coordinator identity and no stop/dispose/volume calls through all presentations and sections. It does **not** measure acoustic output, black frames or GPU surface loss; use the next section too.
+
+## Human-observed continuity
+
+Launch the same source in the app. Record OS/device/GPU, SDK/resolved package lock, release/debug mode, fixture checksum, stream format and hardware decoding status if available. Capture screen and system audio with platform tools, keeping credentials absent. Verify:
+
+- Video moves and the tone is audible before, during and after browsing Channels, Favorites, Search and Guide.
+- Arrow/Tab focus, hover, scroll, category changes, search input and future/current guide details do not tune or interrupt audio/video. Explicit channel-row Select tunes exactly once.
+- Full-screen → overlay → split → mini → full-screen and window resizing preserve the same session and do not black out the surface. Repeat mute/volume settings through each transition.
+- TV remote-only navigation reaches all controls, Back dismisses dialogs/overlays predictably, and focus/scroll restore to the prior browsing position. On desktop test mouse, keyboard, narrow/maximized windows and scaled text.
+- For a LAN stream, remove connectivity, observe bounded recovery of the same channel, restore connectivity, then test explicit Retry and Stop during reconnect. No different channel may appear.
+- Keychain/Keystore/Windows secure storage writes, reloads and deletes an obviously synthetic account/source across a process restart. Inspect ordinary cache files and application/native logs for secret leakage. Re-test with redirects and failed native opens using synthetic credentials only.
+- File picker works on TV; local XMLTV import and restart preserve cached entries. macOS sandbox file refresh may require re-selection; document that result instead of claiming persistent grants.
+
+For each case record expected/observed behavior, timestamps, source open count, visible defects/audio gaps and reproduction steps. Fail the gate on any application-induced decoder reset, hidden tune, media-surface loss or audible gap.
+
+## Performance evidence
+
+Use a representative synthetic catalog/guide fixture and report its channel/program counts and byte sizes. Record device, build mode, load/parse/refresh/search durations, memory and frame timings while media plays. Establish budgets on representative target hardware before acceptance. This task has not established such budgets or run these measurements.
+
+| Target | Startup/input | Native preflight | Visible video + audible continuity | Secure storage | Packaging |
+| --- | --- | --- | --- | --- | --- |
+| Android TV | Unverified | Unverified | Unverified | Unverified | Unverified |
+| Windows | Unverified | Unverified | Unverified | Unverified | Unverified |
+| macOS | Unverified | Unverified | Unverified | Unverified | Unverified |

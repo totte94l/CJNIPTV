@@ -1,0 +1,18 @@
+{
+  "recordedUtc": "2026-11-28T08:24:41.476361Z",
+  "runner": "Linux 6.18.57 #1 SMP Tue Oct 20 21:56:04 UTC 2026",
+  "runtime": "3.10.4 (stable) (Tue Dec 9 00:01:55 2025 -0800) on \"linux_x64\"",
+  "logicalProcessors": 3,
+  "mode": "Dart VM JIT, synthetic data, no player",
+  "channels": 10000,
+  "programs": 100000,
+  "xmlBytes": 12416689,
+  "parseInWorkerMs": 1160.684,
+  "allChannelsLookupMs": 21.574,
+  "buildSearchIndexInWorkerMs": 233.3,
+  "searchWorkerMedianMs": 4.392,
+  "searchWorkerMaxMs": 18.565,
+  "searchSamples": 20,
+  "peakRssMiB": 460.41796875,
+  "limits": "Development-runner measurements only. Target-device playback/frame timing budgets remain unestablished."
+}

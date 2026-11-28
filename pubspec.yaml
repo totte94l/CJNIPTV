@@ -1,0 +1,26 @@
+name: cjn_iptv
+description: A live television workspace for TV and desktop.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: '>=3.38.5'
+dependencies:
+  flutter:
+    sdk: flutter
+  media_kit: 1.2.6
+  media_kit_video: 2.0.1
+  media_kit_libs_video: 1.0.7
+  flutter_secure_storage: 11.2.0
+  path_provider: 2.1.6
+  file_selector: 1.1.0
+  xml: 6.6.1
+  http: 1.6.0
+  crypto: 3.0.8
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

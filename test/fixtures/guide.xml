@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="station"><display-name>Atlas 1</display-name></channel>
+  <channel id="ambiguous"><display-name>Atlas 1</display-name></channel>
+  <programme channel="station" start="20261025023000 +0200" stop="20261025023000 +0100"><title>Before the clocks change</title></programme>
+  <programme channel="station" start="20261025023000 +0100"><title>After the clocks change</title></programme>
+  <programme channel="station" start="20261025023000 +0100"><title>After the clocks change</title></programme>
+  <programme channel="station" start="20261025033000 +0100" stop="20261025050000 +0100"><title>Overlapping</title></programme>
+  <programme channel="station" start="20261025040000 +0100" stop="20261025043000 +0100"><title>Next</title></programme>
+  <programme channel="station" start="20261025050000"><title>Missing offset</title></programme>
+  <programme channel="station" start="20260231020000 +0000"><title>Invalid date</title></programme>
+</tv>
