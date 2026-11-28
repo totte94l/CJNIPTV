@@ -2,7 +2,7 @@
 
 Flutter/Dart IPTV client targeting **Android TV, Windows, and macOS**. Android TV uses a dark, spacious remote interface; desktop uses compact channel rows, split browsing and a mini-player. Apple TV is a visual reference, not a deployment target. There is no bundled subscription, channel content, VOD, recording, or telemetry.
 
-**Status: 29 unit/widget tests pass; all three debug builds and mock platform flows pass in CI.** Android TV also passes real secure-storage and native decoder continuity checks. Windows native audio is blocked by the hosted runner's missing sound device. A macOS capability probe now selects software rendering when the required OpenGL context is unavailable; its target rerun is pending. Visible video, audible continuity and physical input checks remain open. Follow [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1/checks), the [verification record](docs/VERIFICATION.md) and [native checklist](docs/NATIVE_VERIFICATION.md).
+**Status: 29 unit/widget tests, all three debug builds and mock platform flows pass.** OS-backed credential storage passes restart and deletion checks on all targets using synthetic credentials. Android TV and macOS pass separate native MP4 and rolling live-HLS continuity tests, including browsing, every player layout and Hide/Show controls. Windows native playback is blocked by the hosted runner's missing sound device; its checks remain failing. macOS automatically uses software rendering when its required OpenGL context is unavailable. Visible video, audible continuity and physical input checks remain open. See [CI evidence](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264), [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1), the [verification record](docs/VERIFICATION.md) and [native checklist](docs/NATIVE_VERIFICATION.md).
 
 ## Toolchain and setup
 
@@ -71,7 +71,15 @@ Android output is `build/app/outputs/flutter-apk/app-debug.apk`; Windows output 
 
 CI restores `lib/main.dart` after integration tests before uploading debug artifacts. Use artifacts from a run containing that restoration step; earlier test runs uploaded the integration entrypoint. A debug artifact can be available while a native verification check is failing; inspect the checks and verification record before treating a target as verified.
 
-The macOS artifact contains `cjn-macos-debug.tar.gz`; extract with `tar -xzf cjn-macos-debug.tar.gz` to preserve executable modes and framework symlinks. Windows artifacts contain only the final runner directory. These are unsigned/ad-hoc development outputs, not notarized installers. Rebuilding an ad-hoc macOS app can trigger OS Keychain authorization; the restart check intentionally relaunches an unchanged binary.
+The macOS artifact contains `cjn-macos-debug.tar.gz`; extract with `tar -xzf cjn-macos-debug.tar.gz` to preserve executable modes and framework symlinks. Windows artifacts contain only the final runner directory. Android uses debug-key signing, Windows is unsigned, and macOS is ad-hoc signed; these are development outputs. Rebuilding an ad-hoc macOS app can trigger OS Keychain authorization; the restart check intentionally relaunches an unchanged binary.
+
+Verified source `c7b85d7` produced these app-entrypoint artifacts (GitHub Actions retention applies):
+
+| Target | Download | Observed verification |
+| --- | --- | --- |
+| Android TV | [Debug APK](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264/artifacts/15258728933) | Build, TV manifest, mock flow, native MP4/live HLS and credential restart passed on API 36 TV x86-64 emulator |
+| Windows | [Debug runner folder](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264/artifacts/15258649166) | Build, mock flow and credential restart passed; native audio blocked by missing sound device |
+| macOS | [Debug app archive](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264/artifacts/15259036578) | Build, mock flow, native MP4/live HLS with software rendering, credential restart and archive step passed |
 
 ## Container SDK alternative
 
@@ -136,7 +144,7 @@ Run host-specific commands on the corresponding OS. Unit/widget fixtures are off
 
 Use a disposable installation/device/profile for platform integration tests. Flutter's Android test teardown uninstalls the app and clears its data; do not run those commands over an installation containing real account data. The dedicated credential-restart helper preserves the installation between its two phases.
 
-CI defines formatting/analysis/unit checks, Android debug APK + compiled TV manifest inspection + API 36 Android TV x86-64 emulator integration, and Windows/macOS debug builds + mock integration. Each target runs a separate native decoder preflight using generated synthetic video/audio. Run 46129665513 passed Dart and the complete Android job; Windows/macOS built and passed their mock flow and real credential round trip, then failed native playback checks. Windows reports zero sound devices. Native failures remain failing checks; tests do not substitute a null audio sink. Artifacts are development builds, not signed/notarized releases. See [NATIVE_VERIFICATION.md](docs/NATIVE_VERIFICATION.md) for exact evidence and reproduction.
+CI defines formatting/analysis/unit checks, Android debug APK + compiled TV manifest inspection + API 36 Android TV x86-64 emulator integration, and Windows/macOS debug builds + mock integration. Each target runs separate native decoder checks using synthetic MP4 and rolling live HLS, plus credential persistence across two real processes. In run 46133514264, Dart, Android and macOS jobs passed. Windows built, passed its mock flow and credential restart, then failed MP4/HLS native checks with audio-output errors and zero sound devices. Native failures remain failing checks; tests do not substitute a null audio sink. All final artifacts rebuild `lib/main.dart`. See [NATIVE_VERIFICATION.md](docs/NATIVE_VERIFICATION.md) for exact evidence and reproduction.
 
 ## Architecture, dependencies and remaining gates
 
@@ -144,7 +152,7 @@ CI defines formatting/analysis/unit checks, Android debug APK + compiled TV mani
 
 `media_kit` / `media_kit_video` are MIT; their selected native libmpv/FFmpeg default builds use LGPL playback configurations. Settings → Open-source licenses contains native notices and Flutter's package notices. The [native dependency review](docs/NATIVE_DEPENDENCIES.md) records resolved versions, upstream sources, build flags and inspected Windows binary hashes/license strings. Final release notice/source/relinking and codec review remains open. Intended media is non-DRM MPEG-TS/HLS with H.264/AAC; compiled decoder support does not guarantee DRM, hardware acceleration or every provider variant.
 
-Remaining gates: desktop native renderer/audio checks; visible video and audible continuity on every target; physical remote/input/accessibility/scaling; secure-store cross-process persistence and native log redaction; real authorized provider/HLS recovery; macOS persistent file grants; representative device performance budgets and final release packaging. No universal performance claim is made. Channel artwork currently uses gradient initials; remote logo loading is not implemented. Search scans a cached index in a worker; guide lookup uses a per-channel index. See the verification record for exact evidence and blockers.
+Remaining gates: Windows native playback on an audio-enabled host; visible video and audible continuity on every target; physical remote/input/accessibility/scaling; native log redaction and redirect/TLS behavior; real authorized provider and network-loss recovery; macOS persistent file grants and physical GPU rendering; representative device performance budgets and release packaging/signing. No physical target or authorized provider account was supplied. Channel artwork currently uses gradient initials; remote logo loading is not implemented. Search scans a cached index in a worker; guide lookup uses a per-channel index. See the verification record for exact evidence and blockers.
 
 ## Synthetic performance check
 

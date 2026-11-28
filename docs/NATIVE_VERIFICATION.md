@@ -1,6 +1,6 @@
 # Native playback release gate
 
-**Native runtime verification is in progress in draft PR #1.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. This checklist is mandatory before stating the playback contract is satisfied.
+**Automated native checks pass on Android TV and macOS; Windows is blocked by its runner's missing audio device.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. Complete this checklist before stating the entire playback contract is satisfied.
 
 Use a **disposable test installation/device/profile**, without real provider data. Flutter 3.38.5's `flutter test` uninstalls Android integration apps and clears their data on teardown. The dedicated restart helper preserves its Android installation using `--keep-app-running` plus `adb shell am force-stop`; it never uses uninstall/clear-data between its phases.
 
@@ -14,7 +14,7 @@ The generator uses two-second keyframes. `run_native_check.py --live-hls` loops 
 
 ## Automated native preflight
 
-CI runs this preflight separately from mock integration on each matching runner. [Run 46129665513](https://github.com/totte94l/CJNIPTV/actions/runs/46129665513), source `b0215d8`, passed both native tests on the API 36 x86-64 Android TV emulator after enabling KVM access. Windows/macOS passed the real credential test and failed the decoder check. Windows has zero sound devices; macOS exits during native initialization. After normal setup, reproduce on an actual target:
+CI runs this preflight separately from mock integration on each matching runner. [Run 46133514264](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264), application source `c7b85d73923b5024b7ce36d94f1f720586128f7b`, passed Android TV API 36 x86-64 and macOS software-renderer MP4/live-HLS cases. They retain one open/session and unchanged native volume through browsing, all presentations and full-screen Hide/Show. Credential write → process restart → read/delete passed on all three targets. Windows media cases fail with audio-output errors and zero sound devices; no assertion was disabled. After normal setup, reproduce on an actual target:
 
 ```sh
 python3 tool/run_native_check.py macos /tmp/cjn-test.mp4
@@ -32,7 +32,7 @@ Only run the matching host/device command. The macOS helper serves only the gene
 
 `run_secure_storage_check.py` additionally runs a write phase and a verify/delete phase in separate application processes with a fresh random synthetic key and a non-secret PID marker. It builds once and uses Flutter 3.38.5's prebuilt-app driver for both launches, verifies each reported phase and checks that the binary (plus macOS signature resources) stayed unchanged. This is essential: normal Flutter test/driver cleanup uninstalls Android apps, and rebuilding between phases changes a macOS ad-hoc app's code requirement. Neither models an ordinary restart. Android uses the keep-running flag and an explicit force-stop to retain its data; desktop uses the existing prebuilt app. Tests use only synthetic keys. If interrupted between phases, the synthetic key and marker may remain in that test app's data. Do not clear a user's entire vault to clean them up.
 
-For a physical Android TV, use its Flutter device ID plus `--media-host=YOUR_PERMITTED_LAN_IP` with the HLS helper. Android serving binds the host interfaces to make the synthetic fixture reachable; desktop serving binds loopback. The server exposes only the generated fixture/segment names. Current live-HLS and cross-process checks are pending their CI results; earlier Android evidence in the table is finite MP4 decoding.
+For a physical Android TV, use its Flutter device ID plus `--media-host=YOUR_PERMITTED_LAN_IP` with the HLS helper. Android serving binds the host interfaces to make the synthetic fixture reachable; desktop serving binds loopback. The server exposes only the generated fixture/segment names.
 
 ## Human-observed continuity
 
@@ -54,8 +54,8 @@ Use a representative synthetic catalog/guide fixture and report its channel/prog
 
 | Target | Startup/input | Native preflight | Visible video + audible continuity | Secure storage | Packaging |
 | --- | --- | --- | --- | --- | --- |
-| Android TV | Emulator mock flow passed; physical remote unverified | Passed, API 36 x86-64 emulator | Unverified; CI emulator uses `-noaudio` | Write/read/delete passed; cross-process unverified | Debug APK and TV manifest passed; release unverified |
-| Windows | Mock flow passed | Failed: hosted runner has 0 sound devices and audio-output errors | Unverified | Write/read/delete passed; cross-process unverified | Debug build passed; installer/signing unverified |
-| macOS | Mock flow passed | Failed: process exits during native initialization | Unverified | Write/read/delete passed; cross-process unverified | Debug app and strict codesign validation passed; distribution unverified |
+| Android TV | Emulator mock flow passed; physical remote unverified | MP4 + rolling live HLS passed, API 36 x86-64 | Unverified; CI emulator uses `-noaudio` | API and unchanged-installation cross-process read/delete passed | Product debug APK and TV manifest passed; release unverified |
+| Windows | Mock flow passed | MP4/HLS failed: hosted runner has 0 sound devices and audio-output errors | Unverified | API and cross-process read/delete passed | Debug build passed; installer/signing unverified |
+| macOS | Mock flow passed | MP4 + rolling live HLS passed with software renderer | Unverified; physical GPU path unverified | API and unchanged-binary cross-process read/delete passed | Product debug app/archive passed; strict codesign validation passed during diagnosis; distribution unverified |
 
-An Android emulator's decoded audio parameters do not establish host acoustic output. Windows requires a host with a working audio endpoint to complete the unchanged native test. macOS renderer diagnostics are retained in CI; no unsupported platform is labeled fully verified from a build or mock flow alone.
+An Android emulator's decoded audio parameters do not establish host acoustic output. Windows requires a host with a working audio endpoint to complete the unchanged native test. macOS's missing OpenGL pixel format is handled by a native capability probe before constructing the player; it selects real software rendering when needed. No target is labeled fully verified from decoded metadata alone.
