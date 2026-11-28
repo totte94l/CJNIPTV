@@ -41,7 +41,8 @@ jobs:
           cache: true
       - run: python3 tool/bootstrap.py
       - run: flutter pub get
-      - run: flutter build apk --debug --dart-define=TV=true
+      - id: build
+        run: flutter build apk --debug --dart-define=TV=true
       - run: python3 tool/verify_tv_apk.py build/app/outputs/flutter-apk/app-debug.apk
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: bash tool/generate_test_media.sh "$RUNNER_TEMP/cjn-test.mp4"
@@ -67,7 +68,14 @@ jobs:
             python3 tool/run_secure_storage_check.py emulator-5554
             flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
             python3 tool/run_native_check.py emulator-5554 "$RUNNER_TEMP/cjn-test.mp4" --live-hls
+      - name: Restore application entrypoint for Android artifact
+        id: product
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        run: |
+          flutter build apk --debug --dart-define=TV=true --target=lib/main.dart
+          python3 tool/verify_tv_apk.py build/app/outputs/flutter-apk/app-debug.apk
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.product.conclusion == 'success' }}
         with:
           name: android-debug
           path: build/app/outputs/flutter-apk/app-debug.apk
@@ -129,8 +137,12 @@ jobs:
           $devices = @(Get-CimInstance Win32_SoundDevice)
           Write-Output "Sound device count: $($devices.Count)"
           Get-Service Audiosrv,AudioEndpointBuilder | Select-Object Name,Status
+      - name: Restore application entrypoint for desktop artifact
+        id: product
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        run: flutter build ${{ matrix.target }} --debug --target=lib/main.dart
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: ${{ !cancelled() && steps.product.conclusion == 'success' }}
         with:
           name: ${{ matrix.target }}-debug
           path: build/${{ matrix.target }}/**/Debug/**

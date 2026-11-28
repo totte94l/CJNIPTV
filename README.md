@@ -66,6 +66,8 @@ flutter build macos --debug
 
 Android output is `build/app/outputs/flutter-apk/app-debug.apk`; Windows output is `build/windows/x64/runner/Debug/` (keep the whole directory); macOS output is `build/macos/Build/Products/Debug/cjn_iptv.app`. Release signing/notarization and installers are separate work. Android CI needs `/dev/kvm` access for the API 36 TV emulator; the workflow checks this explicitly.
 
+CI restores `lib/main.dart` after integration tests before uploading debug artifacts. Use artifacts from a run containing that restoration step; earlier test runs uploaded the integration entrypoint. A debug artifact can be available while a native verification check is failing; inspect the checks and verification record before treating a target as verified.
+
 ## Container SDK alternative
 
 When the direct Google SDK download host is unavailable, this task verified a working third-party CI image from the permitted GitHub Container Registry:
