@@ -47,7 +47,8 @@ class CountingNative implements PlayerPort {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   testWidgets(
     'platform secure storage reads and deletes a synthetic credential',
     (tester) async {
@@ -82,6 +83,20 @@ void main() {
       );
       MediaKit.ensureInitialized();
       final port = CountingNative(NativePlayer());
+      final errorKinds = <String>{};
+      final errors = port.native.player.stream.error.listen((message) {
+        final value = message.toLowerCase();
+        errorKinds.add(
+          value.contains('audio') || value.contains('wasapi')
+              ? 'audio-output'
+              : value.contains('http') || value.contains('connection')
+              ? 'network'
+              : value.contains('codec') || value.contains('decoder')
+              ? 'decoder'
+              : 'backend',
+        );
+      });
+      addTearDown(errors.cancel);
       final coordinator = PlaybackCoordinator(port);
       final client = http.Client();
       final dir = await Directory.systemTemp.createTemp('cjn-native-');
@@ -104,21 +119,45 @@ void main() {
         ),
       );
       await state.watch(state.channels.first);
-      for (var i = 0; i < 40 && !port.native.player.state.playing; i++) {
-        await tester.pump(const Duration(milliseconds: 250));
+      Future<void> elapse(Duration duration) async {
+        await tester.runAsync(() => Future<void>.delayed(duration));
+        await tester.pump();
       }
-      expect(port.native.player.state.playing, isTrue);
+
+      String diagnostics() =>
+          'phase=${coordinator.phase.name}, opens=${port.opens}, '
+          'playing=${port.native.player.state.playing}, buffering=${port.native.player.state.buffering}, '
+          'videoWidth=${port.native.player.state.videoParams.w}, audioChannels=${port.native.player.state.audioParams.channelCount}, '
+          'backendErrorKinds=$errorKinds';
+      // `playing` can become true before a decoder has produced output. Wait
+      // for real media-clock progress and decoded audio/video parameters.
+      for (var i = 0; i < 80; i++) {
+        if (port.native.player.state.position >
+                const Duration(milliseconds: 250) &&
+            (port.native.player.state.videoParams.w ?? 0) > 0 &&
+            (port.native.player.state.audioParams.channelCount ?? 0) > 0)
+          break;
+        await elapse(const Duration(milliseconds: 250));
+      }
+      expect(
+        port.native.player.state.position,
+        greaterThan(Duration.zero),
+        reason: diagnostics(),
+      );
+      expect(port.native.player.state.playing, isTrue, reason: diagnostics());
+      expect(port.opens, 1, reason: diagnostics());
       final identity = coordinator.session;
+      final volume = port.native.player.state.volume;
       var position = port.native.player.state.position;
       for (final presentation in Presentation.values) {
         coordinator.present(presentation);
         for (final route in ['Channels', 'Favorites', 'Search', 'Guide']) {
           state.navigate(route);
-          await tester.pump(const Duration(milliseconds: 250));
+          await elapse(const Duration(milliseconds: 250));
         }
-        await tester.pump(const Duration(seconds: 2));
+        await elapse(const Duration(seconds: 2));
         final current = port.native.player.state.position;
-        expect(current, greaterThan(position));
+        expect(current, greaterThan(position), reason: diagnostics());
         position = current;
         expect(port.native.player.state.videoParams.w, greaterThan(0));
         expect(
@@ -129,6 +168,7 @@ void main() {
         expect(port.opens, 1);
         expect(port.stops, 0);
         expect(port.volumes, 0);
+        expect(port.native.player.state.volume, volume);
         expect(port.disposals, 0);
       }
       // Decoded audio parameters and advancing time are not acoustic/surface proof.

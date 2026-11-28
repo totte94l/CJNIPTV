@@ -47,12 +47,21 @@ jobs:
       - run: bash tool/generate_test_media.sh "$RUNNER_TEMP/cjn-test.mp4"
       - name: Serve synthetic native fixture
         run: python3 -m http.server 8765 --bind 0.0.0.0 --directory "$RUNNER_TEMP" > "$RUNNER_TEMP/media-server.log" 2>&1 &
+      - name: Enable emulator KVM access
+        run: |
+          if [ ! -c /dev/kvm ]; then
+            echo "::error::Android TV native verification requires a KVM-capable runner."
+            exit 1
+          fi
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: android-tv
           arch: x86_64
           profile: tv_1080p
+          disable-linux-hw-accel: false
           script: |
             flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
             flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
@@ -97,7 +106,13 @@ jobs:
         run: |
           codesign -d --entitlements :- build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
           codesign --verify --deep --strict --verbose=2 build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
-          log show --last 5m --style compact --predicate 'eventMessage CONTAINS "cjn_iptv" OR eventMessage CONTAINS "dev.cjn.cjnIptv"' || true
+          python3 tool/macos_crash_summary.py
+      - name: Collect Windows audio diagnostics
+        if: failure() && runner.os == 'Windows'
+        run: |
+          $devices = @(Get-CimInstance Win32_SoundDevice)
+          Write-Output "Sound device count: $($devices.Count)"
+          Get-Service Audiosrv,AudioEndpointBuilder | Select-Object Name,Status
       - uses: actions/upload-artifact@v4
         if: success()
         with:
