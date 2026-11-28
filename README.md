@@ -68,6 +68,8 @@ Android output is `build/app/outputs/flutter-apk/app-debug.apk`; Windows output 
 
 CI restores `lib/main.dart` after integration tests before uploading debug artifacts. Use artifacts from a run containing that restoration step; earlier test runs uploaded the integration entrypoint. A debug artifact can be available while a native verification check is failing; inspect the checks and verification record before treating a target as verified.
 
+The macOS artifact contains `cjn-macos-debug.tar.gz`; extract with `tar -xzf cjn-macos-debug.tar.gz` to preserve executable modes and framework symlinks. Windows artifacts contain only the final runner directory. These are unsigned/ad-hoc development outputs, not notarized installers. Rebuilding an ad-hoc macOS app can trigger OS Keychain authorization; the restart check intentionally relaunches an unchanged binary.
+
 ## Container SDK alternative
 
 When the direct Google SDK download host is unavailable, this task verified a working third-party CI image from the permitted GitHub Container Registry:

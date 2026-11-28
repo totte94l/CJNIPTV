@@ -141,8 +141,17 @@ jobs:
         id: product
         if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
         run: flutter build ${{ matrix.target }} --debug --target=lib/main.dart
+      - name: Archive macOS app with executable modes and framework symlinks
+        id: archive
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.product.conclusion == 'success' }}
+        run: tar -czf "$RUNNER_TEMP/cjn-macos-debug.tar.gz" -C build/macos/Build/Products/Debug cjn_iptv.app
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.product.conclusion == 'success' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' }}
         with:
-          name: ${{ matrix.target }}-debug
-          path: build/${{ matrix.target }}/**/Debug/**
+          name: windows-debug
+          path: build/windows/x64/runner/Debug/
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.archive.conclusion == 'success' }}
+        with:
+          name: macos-debug
+          path: ${{ runner.temp }}/cjn-macos-debug.tar.gz
