@@ -9,11 +9,12 @@ import '../features/channels/artwork.dart';
 import '../features/channels/channel_lists.dart';
 import '../features/channels/stable_channel_list.dart';
 import '../features/playback/diagnostics.dart';
+import '../features/themes/theme_definition.dart';
+import '../features/themes/theme_presets.dart';
+import '../features/themes/theme_settings.dart';
 import '../features/epg/xmltv.dart';
 import '../features/playback/coordinator.dart';
 import 'state.dart';
-
-const accent = Color(0xffb6f2d6);
 
 class TelevisionApp extends StatelessWidget {
   const TelevisionApp({
@@ -26,34 +27,16 @@ class TelevisionApp extends StatelessWidget {
   final Widget video;
   final bool tv;
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'CJN · Live',
-    theme: ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: const Color(0xff0b1018),
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: accent,
-        brightness: Brightness.dark,
-        surface: const Color(0xff141c28),
-        primary: accent,
-      ),
-      focusColor: accent.withValues(alpha: .22),
-      textTheme: tv
-          ? const TextTheme(
-              bodyMedium: TextStyle(fontSize: 18),
-              bodySmall: TextStyle(fontSize: 16),
-              titleMedium: TextStyle(fontSize: 22),
-              labelLarge: TextStyle(fontSize: 18),
-            )
-          : null,
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-      ),
-      cardTheme: const CardThemeData(elevation: 0, color: Color(0xff182331)),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: state.themes,
+    builder: (context, _) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'CJN · Live',
+      theme: state.themes.active.material(tv: tv),
+      // Avoid color interpolation hiding focus or creating low-contrast frames.
+      themeAnimationDuration: Duration.zero,
+      home: LiveShell(state: state, video: video, tv: tv),
     ),
-    home: LiveShell(state: state, video: video, tv: tv),
   );
 }
 
@@ -74,6 +57,8 @@ class LiveShell extends StatefulWidget {
 class _LiveShellState extends State<LiveShell> {
   AppState get s => widget.state;
   PlaybackCoordinator get p => s.playback;
+  ThemeTokens get palette => themeTokens(context);
+  Color get accent => palette.accent;
   final search = TextEditingController();
   final scopes = <String, FocusScopeNode>{};
   late final artwork = ChannelArtwork(s.http);
@@ -217,7 +202,7 @@ class _LiveShellState extends State<LiveShell> {
                         rect: videoRect,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(
-                            full || overlay ? 0 : 18,
+                            full || overlay ? 0 : palette.cornerRadius + 6,
                           ),
                           child: GestureDetector(
                             key: const ValueKey('player-surface'),
@@ -237,15 +222,20 @@ class _LiveShellState extends State<LiveShell> {
                                           Icon(
                                             Icons.play_circle_outline,
                                             size: 48,
-                                            color: accent,
+                                            color: Colors.white,
                                           ),
                                           SizedBox(height: 16),
-                                          Text('Your next live moment'),
+                                          Text(
+                                            'Your next live moment',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                            ),
+                                          ),
                                           SizedBox(height: 8),
                                           Text(
                                             'Choose a channel to begin',
                                             style: TextStyle(
-                                              color: Colors.white54,
+                                              color: Colors.white70,
                                             ),
                                           ),
                                         ],
@@ -255,7 +245,9 @@ class _LiveShellState extends State<LiveShell> {
                                       p.phase == PlaybackPhase.buffering ||
                                       p.phase == PlaybackPhase.recovering)
                                     const Center(
-                                      child: CircularProgressIndicator(),
+                                      child: CircularProgressIndicator(
+                                        color: Colors.white,
+                                      ),
                                     ),
                                 ],
                               ),
@@ -283,9 +275,9 @@ class _LiveShellState extends State<LiveShell> {
                               : 0,
                           width: contentWidth,
                           child: Material(
-                            color: const Color(0xf50f1722),
+                            color: palette.panel,
                             borderRadius: BorderRadius.circular(
-                              overlay ? 20 : 0,
+                              overlay ? palette.cornerRadius + 8 : 0,
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -303,9 +295,7 @@ class _LiveShellState extends State<LiveShell> {
                                     padding: const EdgeInsets.all(12),
                                     child: Text(
                                       s.message!,
-                                      style: const TextStyle(
-                                        color: Colors.amber,
-                                      ),
+                                      style: TextStyle(color: palette.warning),
                                     ),
                                   ),
                                 Expanded(
@@ -337,6 +327,8 @@ class _LiveShellState extends State<LiveShell> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                    backgroundColor: Colors.black87,
                                   ),
                                 ),
                               ),
@@ -350,13 +342,18 @@ class _LiveShellState extends State<LiveShell> {
                           top: math.min(height - 60, videoRect.bottom - 58),
                           child: full && !fullControlsVisible
                               ? Center(
-                                  child: TextButton.icon(
-                                    autofocus: true,
-                                    onPressed: () => setState(
-                                      () => fullControlsVisible = true,
+                                  child: Theme(
+                                    data: defaultTheme.definition.material(
+                                      tv: widget.tv,
                                     ),
-                                    icon: const Icon(Icons.expand_less),
-                                    label: const Text('Show controls'),
+                                    child: TextButton.icon(
+                                      autofocus: true,
+                                      onPressed: () => setState(
+                                        () => fullControlsVisible = true,
+                                      ),
+                                      icon: const Icon(Icons.expand_less),
+                                      label: const Text('Show controls'),
+                                    ),
                                   ),
                                 )
                               : _controls(mini),
@@ -454,7 +451,7 @@ class _LiveShellState extends State<LiveShell> {
             backgroundColor: s.section == names[i]
                 ? accent.withValues(alpha: .14)
                 : Colors.transparent,
-            foregroundColor: s.section == names[i] ? accent : Colors.white60,
+            foregroundColor: s.section == names[i] ? accent : palette.muted,
             minimumSize: Size(widget.tv ? 66 : 54, widget.tv ? 60 : 50),
           ),
           onPressed: () {
@@ -476,7 +473,7 @@ class _LiveShellState extends State<LiveShell> {
         : Column(
             children: [
               const SizedBox(height: 24),
-              const Text(
+              Text(
                 'CJN',
                 style: TextStyle(
                   letterSpacing: 4,
@@ -491,7 +488,7 @@ class _LiveShellState extends State<LiveShell> {
                 padding: const EdgeInsets.all(12),
                 child: Text(
                   widget.tv ? 'TV' : 'LIVE',
-                  style: const TextStyle(fontSize: 10, color: Colors.white38),
+                  style: TextStyle(fontSize: 10, color: palette.muted),
                 ),
               ),
             ],
@@ -505,7 +502,7 @@ class _LiveShellState extends State<LiveShell> {
       children: [
         Text(
           s.demo ? 'DEMO COLLECTION' : 'YOUR TELEVISION',
-          style: const TextStyle(color: accent, fontSize: 10, letterSpacing: 2),
+          style: TextStyle(color: accent, fontSize: 10, letterSpacing: 2),
         ),
         const SizedBox(height: 8),
         Row(
@@ -564,7 +561,7 @@ class _LiveShellState extends State<LiveShell> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               s.guideProgress,
-              style: const TextStyle(fontSize: 12, color: Colors.white60),
+              style: TextStyle(fontSize: 12, color: palette.muted),
             ),
           ),
         if (s.section == 'Search')
@@ -625,10 +622,8 @@ class _LiveShellState extends State<LiveShell> {
           padding: const EdgeInsets.only(bottom: 6),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: playing
-                  ? accent.withValues(alpha: .10)
-                  : const Color(0xff172130),
-              borderRadius: BorderRadius.circular(12),
+              color: playing ? accent.withValues(alpha: .10) : palette.row,
+              borderRadius: BorderRadius.circular(palette.cornerRadius),
               border: Border.all(
                 color: playing
                     ? accent.withValues(alpha: .5)
@@ -712,7 +707,7 @@ class _LiveShellState extends State<LiveShell> {
               Expanded(
                 child: Text(
                   s.guideLabel(c),
-                  style: TextStyle(color: Colors.white54),
+                  style: TextStyle(color: palette.muted),
                 ),
               ),
               IconButton(
@@ -742,7 +737,7 @@ class _LiveShellState extends State<LiveShell> {
                   top: 0,
                   child: Text(
                     _time(start.add(Duration(hours: i))),
-                    style: const TextStyle(color: Colors.white38, fontSize: 10),
+                    style: TextStyle(color: palette.muted, fontSize: 10),
                   ),
                 ),
               for (final program in displayed)
@@ -795,82 +790,86 @@ class _LiveShellState extends State<LiveShell> {
     );
   }
 
-  Widget _controls(bool mini) => Material(
-    color: const Color(0xc0090e16),
-    borderRadius: BorderRadius.circular(12),
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          IconButton(
-            tooltip: 'Browse',
-            onPressed: () => p.present(
-              widget.tv ? Presentation.overlay : Presentation.split,
-            ),
-            icon: const Icon(Icons.grid_view),
-          ),
-          IconButton(
-            tooltip: 'Full screen',
-            onPressed: _toggleFull,
-            icon: Icon(
-              p.presentation == Presentation.full
-                  ? Icons.fullscreen_exit
-                  : Icons.fullscreen,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Player info',
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => PlayerInfoDialog(playback: p),
-            ),
-            icon: const Icon(Icons.info_outline),
-          ),
-          IconButton(
-            tooltip: 'Mini player',
-            onPressed: () => p.present(Presentation.mini),
-            icon: const Icon(Icons.picture_in_picture_alt),
-          ),
-          IconButton(
-            tooltip: p.muted ? 'Unmute' : 'Mute',
-            onPressed: () => run(p.toggleMute),
-            icon: Icon(p.muted ? Icons.volume_off : Icons.volume_up),
-          ),
-          if (!mini)
-            SizedBox(
-              width: 100,
-              child: Slider(
-                semanticFormatterCallback: (v) => 'Volume ${v.round()} percent',
-                value: p.volume,
-                max: 100,
-                onChanged: (v) => run(() => p.setVolume(v)),
-              ),
-            ),
-          if (!mini && p.channel != null)
+  Widget _controls(bool mini) => Theme(
+    data: defaultTheme.definition.material(tv: widget.tv),
+    child: Material(
+      color: const Color(0xe6090e16),
+      borderRadius: BorderRadius.circular(palette.cornerRadius),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
             IconButton(
-              tooltip: s.store.favorites.contains(p.channel!.id)
-                  ? 'Remove playing channel from favorites'
-                  : 'Favorite playing channel',
-              onPressed: () => run(() => s.favorite(p.channel!)),
+              tooltip: 'Browse',
+              onPressed: () => p.present(
+                widget.tv ? Presentation.overlay : Presentation.split,
+              ),
+              icon: const Icon(Icons.grid_view),
+            ),
+            IconButton(
+              tooltip: 'Full screen',
+              onPressed: _toggleFull,
               icon: Icon(
-                s.store.favorites.contains(p.channel!.id)
-                    ? Icons.star
-                    : Icons.star_border,
+                p.presentation == Presentation.full
+                    ? Icons.fullscreen_exit
+                    : Icons.fullscreen,
               ),
             ),
-          IconButton(
-            tooltip: 'Stop',
-            onPressed: () => run(p.stop),
-            icon: const Icon(Icons.stop),
-          ),
-          if (p.presentation == Presentation.full)
             IconButton(
-              tooltip: 'Hide controls',
-              onPressed: () => setState(() => fullControlsVisible = false),
-              icon: const Icon(Icons.expand_more),
+              tooltip: 'Player info',
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => PlayerInfoDialog(playback: p),
+              ),
+              icon: const Icon(Icons.info_outline),
             ),
-        ],
+            IconButton(
+              tooltip: 'Mini player',
+              onPressed: () => p.present(Presentation.mini),
+              icon: const Icon(Icons.picture_in_picture_alt),
+            ),
+            IconButton(
+              tooltip: p.muted ? 'Unmute' : 'Mute',
+              onPressed: () => run(p.toggleMute),
+              icon: Icon(p.muted ? Icons.volume_off : Icons.volume_up),
+            ),
+            if (!mini)
+              SizedBox(
+                width: 100,
+                child: Slider(
+                  semanticFormatterCallback: (v) =>
+                      'Volume ${v.round()} percent',
+                  value: p.volume,
+                  max: 100,
+                  onChanged: (v) => run(() => p.setVolume(v)),
+                ),
+              ),
+            if (!mini && p.channel != null)
+              IconButton(
+                tooltip: s.store.favorites.contains(p.channel!.id)
+                    ? 'Remove playing channel from favorites'
+                    : 'Favorite playing channel',
+                onPressed: () => run(() => s.favorite(p.channel!)),
+                icon: Icon(
+                  s.store.favorites.contains(p.channel!.id)
+                      ? Icons.star
+                      : Icons.star_border,
+                ),
+              ),
+            IconButton(
+              tooltip: 'Stop',
+              onPressed: () => run(p.stop),
+              icon: const Icon(Icons.stop),
+            ),
+            if (p.presentation == Presentation.full)
+              IconButton(
+                tooltip: 'Hide controls',
+                onPressed: () => setState(() => fullControlsVisible = false),
+                icon: const Icon(Icons.expand_more),
+              ),
+          ],
+        ),
       ),
     ),
   );
@@ -888,7 +887,7 @@ class _LiveShellState extends State<LiveShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'ON NOW',
           style: TextStyle(color: accent, fontSize: 10, letterSpacing: 2),
         ),
@@ -904,7 +903,7 @@ class _LiveShellState extends State<LiveShell> {
           const SizedBox(height: 12),
           Text(
             '${_time(current.start)} – ${_time(current.end)}',
-            style: const TextStyle(color: Colors.white54),
+            style: TextStyle(color: palette.muted),
           ),
         ],
         if (next != null) ...[
@@ -923,7 +922,7 @@ class _LiveShellState extends State<LiveShell> {
                   : s.guideLabel(c)),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white60),
+          style: TextStyle(color: palette.muted),
         ),
       ],
     );
@@ -1029,6 +1028,8 @@ class _LiveShellState extends State<LiveShell> {
   Widget _settings() => ListView(
     padding: const EdgeInsets.all(20),
     children: [
+      ThemeSettings(controller: s.themes, tv: widget.tv),
+      const SizedBox(height: 30),
       const Text(
         'Connection',
         style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
@@ -1150,10 +1151,7 @@ class _LiveShellState extends State<LiveShell> {
           ),
           if (s.refreshingSources.contains(id)) const LinearProgressIndicator(),
           if (s.sourceErrors[id] != null)
-            Text(
-              s.sourceErrors[id]!,
-              style: const TextStyle(color: Colors.amber),
-            ),
+            Text(s.sourceErrors[id]!, style: TextStyle(color: palette.warning)),
           Wrap(
             spacing: 8,
             children: [
@@ -1234,7 +1232,7 @@ class _LiveShellState extends State<LiveShell> {
                   ),
                   if (saving) const LinearProgressIndicator(),
                   if (error != null)
-                    Text(error!, style: const TextStyle(color: Colors.amber)),
+                    Text(error!, style: TextStyle(color: palette.warning)),
                 ],
               ),
             ),
@@ -1529,7 +1527,7 @@ class _LiveShellState extends State<LiveShell> {
                                   '${suggestion ? 'Name suggestion · verify before assigning\n' : ''}${preview?.title ?? 'No upcoming programs'}',
                                 ),
                                 trailing: current == m.value
-                                    ? const Icon(Icons.check, color: accent)
+                                    ? Icon(Icons.check, color: accent)
                                     : null,
                                 onTap: () {
                                   Navigator.pop(context);
@@ -1630,7 +1628,9 @@ class _LiveBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
     decoration: BoxDecoration(
-      color: phase == PlaybackPhase.playing ? accent : Colors.amber,
+      color: phase == PlaybackPhase.playing
+          ? themeTokens(context).accent
+          : themeTokens(context).warning,
       borderRadius: BorderRadius.circular(4),
     ),
     child: Text(
@@ -1638,8 +1638,12 @@ class _LiveBadge extends StatelessWidget {
           ? 'LIVE'
           : playbackLabel(phase).toUpperCase(),
       key: const ValueKey('playback-status'),
-      style: const TextStyle(
-        color: Color(0xff0b1018),
+      style: TextStyle(
+        color: readableOn(
+          phase == PlaybackPhase.playing
+              ? themeTokens(context).accent
+              : themeTokens(context).warning,
+        ),
         fontSize: 9,
         fontWeight: FontWeight.bold,
         letterSpacing: 1,

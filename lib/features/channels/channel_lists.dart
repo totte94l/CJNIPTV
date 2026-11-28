@@ -143,7 +143,10 @@ class _ChannelListEditorState extends State<ChannelListEditor> {
               ],
             ),
             if (_error != null)
-              Text(_error!, style: const TextStyle(color: Colors.amber)),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             Expanded(
               child: ListView.builder(
                 primary: false,

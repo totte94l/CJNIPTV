@@ -1,5 +1,7 @@
 # CJN Live
 
+**Version 0.1.3 adds themes:** six built-in looks, a custom color/roundness editor with live preview, persistent selection, and portable theme import/export. Open **Settings → Appearance**. The validated theme framework and example JSON are documented in [THEMES.md](docs/THEMES.md). Current native checks are being rerun for theme changes; the 0.1.2 platform evidence below remains historical until that completes.
+
 **Version 0.1.2 adds desktop player double-click, live stream information, curated channel lists, provider logos and visible guide progress.** Channel/guide scrolling now uses a dedicated scrollbar with stable, virtualized row sizes. The 10,000-channel mouse-drag regression passes with mocked playback; new native checks are configured separately. Current platform results are recorded in [VERIFICATION.md](docs/VERIFICATION.md).
 
 **Version 0.1.1 fixed the black-window startup failure.** The packaged Mac and Windows apps now pass direct launch checks that capture their actual populated first screen. Startup paints before native setup, mounts the video before player commands, and provides a bounded Retry state. Earlier component tests missed the production entrypoint's initial volume call; those results were not proof of standalone startup.
@@ -108,6 +110,12 @@ HTTPS and normal certificate checks are the default. HTTP requires the explicit 
 Credentials are stored with `flutter_secure_storage` (Android Keystore-backed encrypted storage, macOS single-app login Keychain, Windows platform-backed plugin storage). Source URLs and file paths are also kept in this vault because they may contain secrets. Favorites, mappings, settings and cached guide/catalog metadata live in the application's support directory as schema-versioned JSON with serialized writes, atomic replacement and a previous-state backup. App diagnostics discard third-party Dart print output and expose deliberate sanitized messages; native process logging still needs inspection on every target.
 
 Favorites, curated lists and mappings are namespaced by account/channel. Missing channels retain their favorite IDs and reappear as favorites if the same provider ID returns; unavailable IDs are not displayed as playable rows. Account replacement preserves old non-secret snapshots/favorites for that identity; account removal clears the selected account's secrets, favorites, curated lists, mappings and catalog/EPG cache, then stops playback and returns to demo. External source definitions are independent and are removed separately.
+
+## Themes
+
+Settings → **Appearance** offers Midnight Mint, Ocean, Ember, Amethyst, Paper (light) and High Contrast. Use **Create theme** or a preset's **Customize a copy**, adjust named colors and corner roundness, then **Save and use**. Custom themes can be edited, duplicated, deleted, exported and imported. Changes persist across restart and keep playback running. Remote-friendly color swatches complement hex input. Import/paste opens a preview; Cancel changes nothing. Contrast validation prevents unreadable saved combinations.
+
+See [the custom theme framework](docs/THEMES.md) and [example theme](themes/cinema.json) for the versioned JSON format, semantic tokens, limits and Dart extension points. Themes change colors and rounded corners; navigation, input, TV/desktop sizing and video behavior remain application-owned.
 
 ## Channel lists and logos
 

@@ -148,7 +148,7 @@ class _ChannelLogoState extends State<ChannelLogo> {
       height: 42,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: const Color(0xff263444),
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(10),
       ),
       child: _bytes == null

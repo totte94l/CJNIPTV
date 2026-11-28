@@ -95,7 +95,8 @@ Future<ApplicationSession> _createSession(GlobalKey boundary) async {
               state.sources.isEmpty &&
               store.favorites.isEmpty &&
               state.mappings.isEmpty &&
-              state.channelLists.isEmpty,
+              state.channelLists.isEmpty &&
+              state.themes.custom.isEmpty,
           channels: state.channels.length,
           volume: native.player.state.volume,
         );

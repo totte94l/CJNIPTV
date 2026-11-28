@@ -136,7 +136,7 @@ class _PlayerInfoDialogState extends State<PlayerInfoDialog> {
                 ),
               ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'Live readings update every two seconds. Bitrates are reported estimates or stream metadata, not network throughput. Missing values are not reported by this stream or player.',
               style: TextStyle(fontSize: 12, color: Colors.white60),
             ),

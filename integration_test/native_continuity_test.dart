@@ -16,6 +16,8 @@ import 'package:cjn_iptv/features/accounts/provider.dart';
 import 'package:cjn_iptv/features/playback/coordinator.dart';
 import 'package:cjn_iptv/features/playback/diagnostics.dart';
 import 'package:cjn_iptv/features/playback/native_player.dart';
+import 'package:cjn_iptv/features/themes/theme_definition.dart';
+import 'package:cjn_iptv/features/themes/theme_presets.dart';
 import '../test/support.dart' show MemoryVault;
 
 class CountingNative implements PlayerPort, PlayerDiagnosticsPort {
@@ -226,8 +228,22 @@ void main() {
       final identity = coordinator.session;
       final volume = port.native.player.state.volume;
       var position = port.native.player.state.position;
+      final custom = await state.themes.save(
+        ThemeDefinition.create(
+          name: 'Native theme fixture',
+          brightness: Brightness.dark,
+          colors: defaultTheme.definition.tokens.colors,
+          cornerRadius: 20,
+        ),
+      );
       for (final presentation in Presentation.values) {
         coordinator.present(presentation);
+        for (final id in [...builtInThemes.map((t) => t.id), custom]) {
+          await state.themes.select(id);
+          await elapse(const Duration(milliseconds: 180));
+          expect(port.opens, 1);
+          expect(coordinator.session, identity);
+        }
         for (final route in ['Channels', 'Favorites', 'Search', 'Guide']) {
           state.navigate(route);
           await elapse(const Duration(milliseconds: 250));

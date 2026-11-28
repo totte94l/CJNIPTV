@@ -1,5 +1,9 @@
 # Verification record — 2026-11-28
 
+## 0.1.3 themes
+
+The six built-in palettes, portable example and custom editor are implemented. Local Flutter 3.38.5/Dart 3.10.4 container formatting/analyzer, all **49 Dart unit/widget tests** (approximately 28 seconds), and **4 Python tests** passed. Platform builds and native theme checks are being rerun; those results are not inferred from the local suite. New cases cover format/contrast/size rejection, persistence and failed-save rollback, malformed saved preferences, TV/desktop focus/scroll/surface/session retention across themes, compact editor/paste/import previews and unsafe color edits. Native MP4/live-HLS checks now cycle all six presets and a custom theme in every player presentation. No native theme result is claimed from the fake-player tests.
+
 ## 0.1.2 channel browsing and player refinements
 
 Local verification on the Linux `cjn-verify` container (Flutter 3.38.5 / Dart 3.10.4, debug widget tests): analyzer clean, the 40-case full Dart suite passed in approximately 22 seconds, then all 8 focused channel/player cases passed (including an additional narrow-TV Info-button regression), and 4 Python checks passed. The new tests exercise actual mouse scrollbar-thumb dragging through 10,000 synthetic channels with macOS widget behavior, both Channels and Guide, long names, mid-drag guide arrival and continued mocked playback. Rows remain virtualized (fewer than 30 ListTiles mounted); the same video subtree mounts once and receives exactly one explicit open. This is a regression scenario, not a universal hardware performance budget or proof of the user's original native crash cause.

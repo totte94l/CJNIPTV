@@ -9,6 +9,7 @@ import '../features/accounts/provider.dart';
 import '../features/epg/xmltv.dart';
 import '../features/playback/coordinator.dart';
 import '../features/search/search_index.dart';
+import '../features/themes/theme_controller.dart';
 
 enum GuideStatus { queued, loading, ready, empty, failed }
 
@@ -20,8 +21,10 @@ class AppState extends ChangeNotifier {
     required this.playback,
     required this.provider,
     DateTime Function()? clock,
-  }) : clock = clock ?? DateTime.now;
+  }) : clock = clock ?? DateTime.now,
+       themes = ThemeController(store);
   final LocalStore store;
+  final ThemeController themes;
   final SecretStore vault;
   final BoundedHttp http;
   final PlaybackCoordinator playback;
@@ -660,6 +663,7 @@ class AppState extends ChangeNotifier {
       request.cancel();
     }
     _alive = false;
+    themes.dispose();
     ++_epoch;
     _guideUpdates?.cancel();
     _guideSearch?.cancel();
