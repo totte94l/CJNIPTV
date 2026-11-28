@@ -1028,8 +1028,6 @@ class _LiveShellState extends State<LiveShell> {
   Widget _settings() => ListView(
     padding: const EdgeInsets.all(20),
     children: [
-      ThemeSettings(controller: s.themes, tv: widget.tv),
-      const SizedBox(height: 30),
       const Text(
         'Connection',
         style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
@@ -1072,6 +1070,8 @@ class _LiveShellState extends State<LiveShell> {
       const Text(
         'Channel logos come from your provider. Missing or unsupported artwork uses initials. Programme guides are loaded separately from video; not every provider supplies listings.',
       ),
+      const SizedBox(height: 30),
+      ThemeSettings(controller: s.themes, tv: widget.tv),
       const SizedBox(height: 30),
       const Text(
         'Program guide sources',

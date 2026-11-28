@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:cjn_iptv/app/shell.dart';
@@ -203,7 +204,13 @@ void main() {
         final tile = find.byKey(const ValueKey('theme-ocean'));
         await tester.ensureVisible(tile);
         await tester.pumpAndSettle();
-        await tester.tap(tile);
+        if (tv) {
+          Focus.of(tester.element(find.text('Ocean'))).requestFocus();
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          await tester.tap(tile);
+        }
         await tester.pumpAndSettle();
         expect(s.themes.selected, 'ocean');
         // Keyboard focus and scroll position belong to the existing shell, not a new app tree.
@@ -267,14 +274,30 @@ void main() {
         vault: MemoryVault(),
         http: BoundedHttp(client),
         playback: PlaybackCoordinator(player),
-        provider: MockProvider(),
+        provider: MockProvider(
+          media: 'https://example.invalid/theme-fixture.ts',
+        ),
       );
       s.channels = await s.provider.channels();
+      await s.watch(s.channels.first);
       s.navigate('Settings');
       await tester.pumpWidget(TelevisionApp(state: s, video: const SizedBox()));
       await tester.pumpAndSettle();
       Future<void> reveal(Finder f) async {
-        await tester.ensureVisible(f);
+        if (f.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            f,
+            300,
+            scrollable: find
+                .descendant(
+                  of: find.byType(ListView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        } else {
+          await tester.ensureVisible(f);
+        }
         await tester.pumpAndSettle();
       }
 
@@ -318,7 +341,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(s.themes.selected, selected);
       expect(s.themes.custom.length, 1);
-      expect(player.calls, isEmpty);
+      expect(player.calls, ['open']);
+      expect(s.playback.session, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       s.dispose();
