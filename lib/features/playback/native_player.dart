@@ -1,11 +1,19 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import '../../platform/video_capabilities.dart';
 import 'coordinator.dart';
 
 class NativePlayer implements PlayerPort {
-  NativePlayer() {
-    video = VideoController(player);
+  NativePlayer._({required bool hardwareVideo}) {
+    video = VideoController(
+      player,
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration: hardwareVideo,
+      ),
+    );
     _subscriptions.add(
       player.stream.playing.listen((v) {
         if (v) _events.add(PlayerSignal.playing);
@@ -25,6 +33,13 @@ class NativePlayer implements PlayerPort {
       }),
     );
   }
+  static Future<NativePlayer> create() async => NativePlayer._(
+    // Integration-test bindings can override defaultTargetPlatform for widgets.
+    // Native capabilities must always follow the actual host.
+    hardwareVideo: await hardwareVideoAvailable(
+      Platform.isMacOS ? TargetPlatform.macOS : TargetPlatform.android,
+    ),
+  );
   final Player player = Player(
     configuration: const PlayerConfiguration(logLevel: MPVLogLevel.error),
   );

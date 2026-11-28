@@ -2,7 +2,7 @@
 
 Flutter/Dart IPTV client targeting **Android TV, Windows, and macOS**. Android TV uses a dark, spacious remote interface; desktop uses compact channel rows, split browsing and a mini-player. Apple TV is a visual reference, not a deployment target. There is no bundled subscription, channel content, VOD, recording, or telemetry.
 
-**Status: static checks and 28 unit/widget tests pass; native verification pending.** The direct Flutter SDK host is blocked by this Cloud environment, but the permitted GitHub Container Registry provides a working pinned Flutter 3.38.5 / Dart 3.10.4 container. Native runners and the actual dependency lockfile have now been generated; static analysis passes after fixing an import collision. Platform verification is tracked on [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1/checks); rendered/audible continuity and hardware checks remain separate gates. See [verification record](docs/VERIFICATION.md) and [native checklist](docs/NATIVE_VERIFICATION.md).
+**Status: 29 unit/widget tests pass; all three debug builds and mock platform flows pass in CI.** Android TV also passes real secure-storage and native decoder continuity checks. Windows native audio is blocked by the hosted runner's missing sound device. A macOS capability probe now selects software rendering when the required OpenGL context is unavailable; its target rerun is pending. Visible video, audible continuity and physical input checks remain open. Follow [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1/checks), the [verification record](docs/VERIFICATION.md) and [native checklist](docs/NATIVE_VERIFICATION.md).
 
 ## Toolchain and setup
 
@@ -54,6 +54,17 @@ flutter run -d YOUR_ANDROID_TV_DEVICE --dart-define=TV=true --dart-define=TEST_M
 ```
 
 `10.0.2.2` is the Android emulator's host alias, not a physical TV address. Use your permitted LAN host for physical hardware. Do not expose private media or credentials. `TEST_MEDIA` is a developer-only media override, never a place for subscription credentials.
+
+Build unsigned/development packages on their matching hosts:
+
+```sh
+flutter build apk --debug --dart-define=TV=true
+python3 tool/verify_tv_apk.py build/app/outputs/flutter-apk/app-debug.apk
+flutter build windows --debug
+flutter build macos --debug
+```
+
+Android output is `build/app/outputs/flutter-apk/app-debug.apk`; Windows output is `build/windows/x64/runner/Debug/` (keep the whole directory); macOS output is `build/macos/Build/Products/Debug/cjn_iptv.app`. Release signing/notarization and installers are separate work. Android CI needs `/dev/kvm` access for the API 36 TV emulator; the workflow checks this explicitly.
 
 ## Container SDK alternative
 
@@ -116,15 +127,15 @@ python3 -m unittest discover -s tool -p 'test_*.py' -v
 
 Run host-specific commands on the corresponding OS. Unit/widget fixtures are offline and synthetic. Tests cover resolver races, Stop cancellation, presentation side effects, bounded same-channel recovery, source precedence, gzip/size/entity rejection, DST, missing stops, overlaps, store recovery/migration, provider parsing/authentication/encoding, browsing input, video-widget lifetime and resizing. The passing headless account-flow test covers secure-store abstraction, URL import, guide search, offline cache, restart and deletion. The platform mock integration flow additionally exercises the UI and is written to cover setup → play → favorite/search/guide → file import/map → offline refresh → restart → account deletion. Fake-player tests prove application intent, **not** audio/video continuity.
 
-CI defines analysis/format/unit checks, Android debug APK + compiled TV manifest inspection + API 36 Android TV x86-64 emulator integration, and Windows/macOS debug builds + mock integration. Each platform job also attempts the separate native decoder preflight using generated synthetic video/audio; human-observed surface and acoustic continuity remain a separate release gate. Platform CI is running on the draft PR. The initial Android APK and macOS app builds completed; startup/integration/native results are being assessed. Local formatting, analysis and all 28 unit/widget tests pass. Artifacts are development builds, not signed/notarized releases. Platform builds and plugin compatibility must pass before claiming a build works. Native rendering/audio checks are deliberately separate: follow [NATIVE_VERIFICATION.md](docs/NATIVE_VERIFICATION.md).
+CI defines formatting/analysis/unit checks, Android debug APK + compiled TV manifest inspection + API 36 Android TV x86-64 emulator integration, and Windows/macOS debug builds + mock integration. Each target runs a separate native decoder preflight using generated synthetic video/audio. Run 46129665513 passed Dart and the complete Android job; Windows/macOS built and passed their mock flow and real credential round trip, then failed native playback checks. Windows reports zero sound devices. Native failures remain failing checks; tests do not substitute a null audio sink. Artifacts are development builds, not signed/notarized releases. See [NATIVE_VERIFICATION.md](docs/NATIVE_VERIFICATION.md) for exact evidence and reproduction.
 
 ## Architecture, dependencies and remaining gates
 
 `lib/app` composes state/theme/layout; `core` provides domain models, bounded transport and storage; `features/accounts` adapts Xtream, `features/epg` parses/resolves guide sources, and `features/playback` isolates the native backend. Explicit `ChangeNotifier` state and injected provider/player/clock/vault/HTTP/store keep tests independent. See [architecture decisions](docs/DECISIONS.md).
 
-`media_kit` / `media_kit_video` are MIT and document Android/macOS/Windows video+audio support. Their native libraries are libmpv/FFmpeg builds distributed through `media_kit_libs_video`; native dependency licensing varies by binary/build and can include GPL obligations. Do not distribute before reviewing resolved binary licenses/provenance and codec/patent obligations. Intended media is non-DRM MPEG-TS/HLS with commonly available H.264/AAC decoding; no codec, DRM, hardware acceleration or provider-specific variant is guaranteed until tested. Secure storage, file selector, XML and other package versions were checked against their published manifests, and resolve together under the pinned lockfile; native packaging remains subject to target builds.
+`media_kit` / `media_kit_video` are MIT; their selected native libmpv/FFmpeg default builds use LGPL playback configurations. Settings → Open-source licenses contains native notices and Flutter's package notices. The [native dependency review](docs/NATIVE_DEPENDENCIES.md) records resolved versions, upstream sources, build flags and inspected Windows binary hashes/license strings. Final release notice/source/relinking and codec review remains open. Intended media is non-DRM MPEG-TS/HLS with H.264/AAC; compiled decoder support does not guarantee DRM, hardware acceleration or every provider variant.
 
-Remaining gates: platform integration tests and native verification; review generated platform runners and lockfile; actual platform builds/startup/input; native surface and audible continuity; secure-store restart/deletion checks; real authorized provider compatibility; macOS file permission persistence; adaptive layout/accessibility checks; representative large-catalog/search/guide timing and memory budgets. No universal performance claim is made. Search scans a cached text index in a worker; channel guide lookup uses a per-channel index. Further streaming/index/storage work should follow target-device measurements. See the verification record for exact evidence and blockers.
+Remaining gates: desktop native renderer/audio checks; visible video and audible continuity on every target; physical remote/input/accessibility/scaling; secure-store cross-process persistence and native log redaction; real authorized provider/HLS recovery; macOS persistent file grants; representative device performance budgets and final release packaging. No universal performance claim is made. Channel artwork currently uses gradient initials; remote logo loading is not implemented. Search scans a cached index in a worker; guide lookup uses a per-channel index. See the verification record for exact evidence and blockers.
 
 ## Synthetic performance check
 

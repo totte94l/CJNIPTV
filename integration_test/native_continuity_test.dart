@@ -82,7 +82,7 @@ void main() {
             'Set TEST_MEDIA to your generated local file or deterministic local HTTP stream.',
       );
       MediaKit.ensureInitialized();
-      final port = CountingNative(NativePlayer());
+      final port = CountingNative(await NativePlayer.create());
       final errorKinds = <String>{};
       final errors = port.native.player.stream.error.listen((message) {
         final value = message.toLowerCase();

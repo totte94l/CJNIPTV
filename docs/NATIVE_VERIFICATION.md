@@ -12,7 +12,7 @@ For a live/HLS verification, generate synthetic HLS segments using FFmpeg's lavf
 
 ## Automated native preflight
 
-CI is configured to attempt this preflight separately from mock integration on each matching runner; the first CI run built Android/macOS binaries but did not complete all startup checks; follow the current PR checks for later results. After normal setup, it can also be run on each actual target:
+CI runs this preflight separately from mock integration on each matching runner. [Run 46129665513](https://github.com/totte94l/CJNIPTV/actions/runs/46129665513), source `b0215d8`, passed both native tests on the API 36 x86-64 Android TV emulator after enabling KVM access. Windows/macOS passed the real credential test and failed the decoder check. Windows has zero sound devices; macOS exits during native initialization. After normal setup, reproduce on an actual target:
 
 ```sh
 python3 tool/run_native_check.py macos /tmp/cjn-test.mp4
@@ -42,6 +42,8 @@ Use a representative synthetic catalog/guide fixture and report its channel/prog
 
 | Target | Startup/input | Native preflight | Visible video + audible continuity | Secure storage | Packaging |
 | --- | --- | --- | --- | --- | --- |
-| Android TV | Unverified | Unverified | Unverified | Unverified | Unverified |
-| Windows | Unverified | Unverified | Unverified | Unverified | Unverified |
-| macOS | Unverified | Unverified | Unverified | Unverified | Unverified |
+| Android TV | Emulator mock flow passed; physical remote unverified | Passed, API 36 x86-64 emulator | Unverified; CI emulator uses `-noaudio` | Write/read/delete passed; cross-process unverified | Debug APK and TV manifest passed; release unverified |
+| Windows | Mock flow passed | Failed: hosted runner has 0 sound devices and audio-output errors | Unverified | Write/read/delete passed; cross-process unverified | Debug build passed; installer/signing unverified |
+| macOS | Mock flow passed | Failed: process exits during native initialization | Unverified | Write/read/delete passed; cross-process unverified | Debug app and strict codesign validation passed; distribution unverified |
+
+An Android emulator's decoded audio parameters do not establish host acoustic output. Windows requires a host with a working audio endpoint to complete the unchanged native test. macOS renderer diagnostics are retained in CI; no unsupported platform is labeled fully verified from a build or mock flow alone.

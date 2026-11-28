@@ -6,6 +6,8 @@ The application lifetime owns PlaybackCoordinator → NativePlayer → media_kit
 
 media_kit was selected after reviewing its primary README and versioned package sources: Android/macOS/Windows video/audio and persistent texture rendering are documented, the Dart wrapper is MIT, native libmpv/FFmpeg binaries are provided by platform packages. Rendering behavior and exact native licenses remain release gates. This selection is provisional until target validation; it is not evidence of platform support. No alternate backend is added prematurely.
 
+macOS hosted-runner logs established a fatal nil OpenGL pixel format in media_kit_video. The runner now probes the same pixel-format/context requirements before player construction; unavailable hardware chooses that library's actual software texture renderer. Hardware-capable Macs retain the hardware path. The capability is based on the real host, independent of widget tests' platform overrides. No second player, null audio sink or mock decoder is introduced. See [native dependency evidence](NATIVE_DEPENDENCIES.md) for resolved LGPL builds, source links and notices.
+
 ## Explicit ChangeNotifier state
 
 AppState owns catalog/guide/preferences/navigation, and PlaybackCoordinator owns playback independently. Provider, player, clock, transport, vault and persistent store are injected. Flutter's built-in listeners keep dependency count small. Widgets receive domain objects and invoke explicit operations. Presentation is a layout choice, not a navigation side effect. Channel-row activation is explicitly documented as Watch; guide cards open details.

@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'app/shell.dart';
 import 'app/state.dart';
 import 'core/network.dart';
+import 'core/licenses.dart';
 import 'core/storage.dart';
 import 'features/accounts/provider.dart';
 import 'features/playback/coordinator.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
 
 Future<void> _start() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerNativeLicenses();
   // Never emit raw uncaught player/network exceptions: their URIs can contain secrets.
   FlutterError.onError = (_) {
     debugPrint('A UI operation failed. No private diagnostic data recorded.');
@@ -38,7 +40,7 @@ Future<void> _start() async {
     final dir = await getApplicationSupportDirectory();
     final store = LocalStore(File('${dir.path}/state.json'));
     await store.load();
-    final native = NativePlayer();
+    final native = await NativePlayer.create();
     final coordinator = PlaybackCoordinator(native);
     await coordinator.setVolume(80);
     if (Platform.isAndroid || const bool.fromEnvironment('TV')) {

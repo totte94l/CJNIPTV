@@ -886,6 +886,11 @@ class _LiveShellState extends State<LiveShell> {
             ),
             child: const Text('Browse layout'),
           ),
+          TextButton(
+            onPressed: () =>
+                showLicensePage(context: context, applicationName: 'CJN Live'),
+            child: const Text('Open-source licenses'),
+          ),
         ],
       ),
       const SizedBox(height: 30),

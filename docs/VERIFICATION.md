@@ -18,11 +18,11 @@ It reports Flutter 3.38.5, framework f6ff1529fd, Dart 3.10.4, engine revision 15
 
 - `python3 tool/bootstrap.py` using Flutter 3.38.5: generated Android/Windows/macOS runners and applied TV manifest + macOS entitlements.
 - `flutter pub get`: succeeded; actual `pubspec.lock` generated (100 dependencies resolved).
-- `dart format --output=none --set-exit-if-changed lib test integration_test`: 24 files, no changes after formatting.
+- `dart format --output=none --set-exit-if-changed lib test integration_test tool`: passed after formatting.
 - `flutter analyze`: **No issues found** after fixing the media_kit NativePlayer import collision and subsequent edits.
-- `flutter test --coverage --reporter expanded`: **28 tests passed**, final run approximately 14 seconds in the Linux container. Includes desktop/TV widgets, Back handling, single surface lifetime through presentation/resize, intentional tuning, resolver races, queued native command ordering/Stop, command failure recovery, provider parsing/credentials encoding, XML/gzip safety/DST/mapping, source refresh retention, schema migration and persistence recovery. These use fake player/secure storage where appropriate; they do not prove native playback.
+- `flutter test --coverage --reporter expanded` passed during implementation; the final `flutter test --reporter expanded` run passed **29 tests** in approximately 11 seconds in the Linux container. Includes desktop/TV widgets, Back handling, single surface lifetime through presentation/resize, intentional tuning, resolver races, queued native command ordering/Stop, command failure recovery, provider parsing/credentials encoding, XML/gzip safety/DST/mapping, source refresh retention, schema migration, persistence recovery and macOS renderer capability fallback. These use fake player/secure storage where appropriate; they do not prove native playback.
 - Test-driven repairs: TV text-theme scaling assertion fixed; command serialization changed to an explicit queue with per-command completion/error handling; widget teardown runs its asynchronous disposal outside the fake test clock. Tests now cover both a native-open failure followed by success and Stop during an in-flight open.
-- `python3 -m unittest discover -s tool -p 'test_*.py' -v`: **3 tests passed**, checking idempotent native configuration and preservation of existing entries in temporary fixtures.
+- `python3 -m unittest discover -s tool -p 'test_*.py' -v`: **3 tests passed**, checking idempotent native configuration/preservation, Windows bootstrap JSON preambles, and bounded range serving of only the authorized synthetic fixture.
 - Python bytecode compilation of setup scripts; shell syntax check of media generator; XML fixture syntax; CI YAML structure; `git diff --check`: passed during implementation.
 - Synthetic fixture generation: 120-second H.264 1280×720/30fps + AAC 48 kHz file; `ffprobe` confirmed codecs and duration. This establishes fixture validity, not rendering or audible continuity.
 
@@ -40,16 +40,28 @@ It reports Flutter 3.38.5, framework f6ff1529fd, Dart 3.10.4, engine revision 15
 - `dart run tool/benchmark.dart docs/benchmark-linux.json` ran on a synthetic 10,000-channel / 100,000-program / 12,416,689-byte XML fixture. Raw observed timings and RSS are retained in that JSON; hardware target budgets are not established.
 - Google's current primary Android TV system-image catalog lists API 36 x86-64; CI was corrected from the unavailable API 35 TV x86-64 image. CI includes compiled APK TV manifest inspection and separate native decoder + real secure-storage API checks, as well as mock integration, for all three targets.
 
-## Platform CI assessment in progress
+## Platform CI evidence
 
-[Draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1) runs the required jobs on suitable GitHub hosts. In [the initial run](https://github.com/totte94l/CJNIPTV/actions/runs/46127449602), Dart formatting/analysis/unit checks passed, the Android debug APK built and passed compiled TV-manifest inspection, and the macOS debug app built. Windows exposed first-invocation Flutter stdout containing bootstrap progress before JSON; the parser was repaired with a regression test. macOS then failed to launch its integration app; unused Keychain Sharing was removed in favor of the storage vendor's documented single-app Keychain configuration, retaining sandboxing. Startup diagnostics and native credential API checks were added to subsequent runs. Windows then built and passed its mock integration flow; after the Keychain configuration change, macOS passed mock integration and the real secure-storage credential round trip. Windows also passed that credential API check. Native decoder checks are still being assessed; no acoustic continuity claim is made. Final platform/runtime results are not certified by this intermediate record.
+[Draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1) runs the required jobs on suitable GitHub hosts. [Run 46129665513](https://github.com/totte94l/CJNIPTV/actions/runs/46129665513), source `b0215d8d56cb4ef20a77713737b64bb9159611f5`, established:
+
+| Check | Observed result |
+| --- | --- |
+| Dart | Formatting, analysis, 28 unit/widget tests passed |
+| Android | Debug APK build and compiled TV manifest passed; API 36 TV x86-64 emulator booted using KVM; mock integration passed; native credential round trip and decoder/presentation continuity tests both passed (2 tests) |
+| Windows | Debug build, mock integration and real credential round trip passed; decoder check failed with audio-output errors; `Win32_SoundDevice` count was **0** despite running audio services |
+| macOS | Debug build, mock integration and real credential round trip passed; native test process exited after player allocation; only 1 of 2 native tests completed, exit code 1. Strict deep codesign validation passed; no CJN .ips report was available |
+
+Earlier test-driven fixes addressed Windows Flutter bootstrap progress preceding JSON, macOS unused provisioning-dependent Keychain Sharing, and Android emulator KVM permissions. The Android action uses `-noaudio`: decoded audio metadata is tested, acoustic output is not. Desktop native failures stay visible in CI. No null audio sink, disabled assertion or fake native decoder makes those checks pass.
+
+The native dependency review inspected exact Android/macOS build tags and the actual Windows DLL; see [NATIVE_DEPENDENCIES.md](NATIVE_DEPENDENCIES.md). Native notices and licenses are bundled and accessible from Settings. A temporary Flutter mock capture harness rendered TV at 1920×1080 and desktop at 1440×900 with SDK Roboto/Material fonts; channels and guide views were visually inspected. Those images explicitly label the fake video surface and establish layout only.
+
+[Run 46130279280](https://github.com/totte94l/CJNIPTV/actions/runs/46130279280) captured the macOS failure precisely: `media_kit_video/OpenGLHelpers.swift:25: Fatal error: Unexpectedly found nil while unwrapping an Optional value`. The required OpenGL pixel format is absent on that hosted Mac. A native capability probe now selects the real software renderer when those requirements are unavailable; that fix is awaiting its target rerun. Windows continues to require an actual sound endpoint.
 
 ## Unverified gates
 
-- Android build/startup and TV device/emulator integration; the local build is blocked by the Flutter engine Maven HTTP 403.
-- Windows/macOS startup and native verification beyond the CI evidence above; no interactive target host is available locally.
-- `integration_test/mock_flow_test.dart` on a platform runner; native continuity preflight and screen/audio observation on every target.
-- Real authorized provider compatibility, codec/native binary license audit, secure storage restart/deletion and native process log redaction.
+- Native video/audio observation on all targets, physical TV input and desktop scaling/accessibility; no interactive target hardware is available locally.
+- Windows native audio requires a host with a working sound endpoint; the hosted runner has none. macOS native initialization remains under investigation with scoped native renderer diagnostics.
+- Live/HLS reconnect and native redirect/TLS behavior, real authorized provider compatibility, final release component notice/source/relinking review, secure storage across process restart and native process log redaction.
 - Persistent macOS file grants (security-scoped bookmarks are not implemented), large-provider performance budgets, memory behavior under adversarial guides, hardware remote accessibility and window/input scaling.
 
-The source is statically checked and its unit/widget suite passes, including synchronized guide scrolling. This does not certify native platform support, audible continuity, live/HLS recovery or release readiness. Use `NATIVE_VERIFICATION.md` for the remaining evidence required by AGENTS.md.
+The source is statically checked, all debug builds and mock platform flows have passed, and Android's separate native preflight passes. This does not certify audible continuity, desktop native support, live/HLS recovery or release readiness. Use `NATIVE_VERIFICATION.md` for the remaining evidence required by AGENTS.md.
