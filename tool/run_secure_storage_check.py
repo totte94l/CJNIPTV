@@ -16,34 +16,35 @@ def main():
     if flutter is None:
         raise SystemExit('Flutter 3.38.5 must be on PATH.')
     run = uuid.uuid4().hex
-    if sys.argv[1] == 'macos':
-        # Rebuilding between phases changes the ad-hoc code requirement and can
-        # trigger a Keychain authorization prompt. A restart uses the same bits.
-        subprocess.run([
-            flutter, 'build', 'macos', '--debug',
-            '--target=integration_test/secure_restart_test.dart',
-            f'--dart-define=VAULT_RUN={run}',
-        ], check=True)
-        bundle = pathlib.Path('build/macos/Build/Products/Debug/cjn_iptv.app').resolve(strict=True)
-        signed_files = [bundle / 'Contents/MacOS/cjn_iptv', bundle / 'Contents/_CodeSignature/CodeResources']
-        original = [hashlib.sha256(path.read_bytes()).digest() for path in signed_files]
-        for phase in ('write', 'verify'):
-            subprocess.run([
-                flutter, 'drive', '-d', 'macos', '--no-pub',
-                f'--use-application-binary={bundle}',
-                '--target=integration_test/secure_restart_test.dart',
-                '--driver=integration_test/secure_restart_driver.dart',
-                f'--dart-define=VAULT_RUN={run}',
-            ], env={**os.environ, 'CJN_VAULT_PHASE': phase}, check=True)
-            if [hashlib.sha256(path.read_bytes()).digest() for path in signed_files] != original:
-                raise SystemExit('The restart check unexpectedly modified the signed app.')
-        return
+    device = sys.argv[1]
+    target = device if device in ('macos', 'windows') else 'apk'
+    # `flutter test` uninstalls Android apps on teardown. Rebuilding macOS apps
+    # also changes ad-hoc identity. Drive the same prebuilt app without either.
+    subprocess.run([
+        flutter, 'build', target, '--debug',
+        '--target=integration_test/secure_restart_test.dart',
+        f'--dart-define=VAULT_RUN={run}',
+    ], check=True)
+    paths = {
+        'macos': 'build/macos/Build/Products/Debug/cjn_iptv.app',
+        'windows': 'build/windows/x64/runner/Debug/cjn_iptv.exe',
+        'apk': 'build/app/outputs/flutter-apk/app-debug.apk',
+    }
+    binary = pathlib.Path(paths[target]).resolve(strict=True)
+    checked_files = ([binary / 'Contents/MacOS/cjn_iptv', binary / 'Contents/_CodeSignature/CodeResources']
+                     if target == 'macos' else [binary])
+    original = [hashlib.sha256(path.read_bytes()).digest() for path in checked_files]
     for phase in ('write', 'verify'):
+        print(f'Vault phase: {phase}; unchanged prebuilt application', flush=True)
         subprocess.run([
-            flutter, 'test', 'integration_test/secure_restart_test.dart',
-            '-d', sys.argv[1], f'--dart-define=VAULT_PHASE={phase}',
+            flutter, 'drive', '-d', device, '--no-pub', '--no-keep-app-running',
+            f'--use-application-binary={binary}',
+            '--target=integration_test/secure_restart_test.dart',
+            '--driver=integration_test/secure_restart_driver.dart',
             f'--dart-define=VAULT_RUN={run}',
-        ], check=True)
+        ], env={**os.environ, 'CJN_VAULT_PHASE': phase}, check=True)
+        if [hashlib.sha256(path.read_bytes()).digest() for path in checked_files] != original:
+            raise SystemExit('The restart check unexpectedly modified the built app.')
 
 
 if __name__ == '__main__':

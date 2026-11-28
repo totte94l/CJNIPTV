@@ -65,9 +65,9 @@ jobs:
           disable-linux-hw-accel: false
           script: |
             flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
-            python3 tool/run_secure_storage_check.py emulator-5554
             flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
             python3 tool/run_native_check.py emulator-5554 "$RUNNER_TEMP/cjn-test.mp4" --live-hls
+            python3 tool/run_secure_storage_check.py emulator-5554
       - name: Restore application entrypoint for Android artifact
         id: product
         if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
