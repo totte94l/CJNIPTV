@@ -84,7 +84,8 @@ def main():
         fixture_url = f'http://127.0.0.1:{server.server_port}/fixture.mp4'
     try:
         result = subprocess.run([flutter, 'test', 'integration_test/native_continuity_test.dart',
-            '-d', sys.argv[1], f'--dart-define=TEST_MEDIA={fixture_url}'], check=False)
+            '-d', sys.argv[1], '--verbose',
+            f'--dart-define=TEST_MEDIA={fixture_url}'], check=False)
         raise SystemExit(result.returncode)
     finally:
         if server:

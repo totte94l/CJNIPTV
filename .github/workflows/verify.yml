@@ -106,6 +106,7 @@ jobs:
         run: |
           codesign -d --entitlements :- build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
           codesign --verify --deep --strict --verbose=2 build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
+          log show --last 3m --style compact --predicate 'process == "cjn_iptv" AND (eventMessage CONTAINS "VideoOutput:" OR eventMessage CONTAINS "MPVHelpers:" OR eventMessage CONTAINS "CGL" OR eventMessage CONTAINS "OpenGL")' || true
           python3 tool/macos_crash_summary.py
       - name: Collect Windows audio diagnostics
         if: failure() && runner.os == 'Windows'
