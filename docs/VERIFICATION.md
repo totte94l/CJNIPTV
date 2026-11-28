@@ -25,6 +25,7 @@ It reports Flutter 3.38.5, framework f6ff1529fd, Dart 3.10.4, engine revision 15
 - `python3 -m unittest discover -s tool -p 'test_*.py' -v`: **4 tests passed**, checking idempotent native configuration/preservation, Windows bootstrap JSON preambles, bounded range serving, and HLS manifest/segment-only serving without unrelated file access.
 - Python bytecode compilation of setup scripts; shell syntax check of media generator; XML fixture syntax; CI YAML structure; `git diff --check`: passed during implementation.
 - Synthetic fixture generation: 120-second H.264 1280×720/30fps + AAC 48 kHz file; `ffprobe` confirmed codecs and duration. This establishes fixture validity, not rendering or audible continuity.
+- Live fixture validation: regenerated with two-second keyframes, looped in real time into a rolling HLS manifest without `EXT-X-ENDLIST`, and read over the restricted HTTP fixture server with `ffprobe`. Six seconds yielded 180 H.264 video packets and 283 AAC audio packets; the manifest advanced during reading. This validates the source, separately from the pending native HLS platform checks.
 
 ## Android build attempt
 

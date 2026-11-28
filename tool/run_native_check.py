@@ -92,6 +92,12 @@ def live_handler(directory):
             self.send_header('Cache-Control', 'no-store')
             super().end_headers()
 
+        def copyfile(self, source, outputfile):
+            try:
+                super().copyfile(source, outputfile)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # Seeking/probing may close a synthetic segment early.
+
         def log_message(self, *_):
             pass
     return LiveHandler
