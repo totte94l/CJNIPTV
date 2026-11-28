@@ -23,6 +23,30 @@ def valid_report(report, token):
             and report.get('nonBlackRatio', 0) > .1)
 
 
+def finish_probe(process, reader, captures):
+    """Close our app before removing files its Windows writer may still hold."""
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    reader.join(timeout=2)
+    for path in captures:
+        for attempt in range(5):
+            try:
+                path.unlink(missing_ok=True)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    # Cleanup must not invalidate an already verified first screen.
+                    # A virus scanner may briefly retain a handle after app exit.
+                    print('Temporary startup capture cleanup was deferred.')
+                else:
+                    time.sleep(.05)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', choices=['macos', 'windows'])
@@ -74,6 +98,7 @@ def main():
 
         reader = threading.Thread(target=read_reports, daemon=True)
         reader.start()
+        captures = []
         try:
             deadline = time.monotonic() + args.timeout
             while time.monotonic() < deadline:
@@ -99,23 +124,16 @@ def main():
             image = pathlib.Path(report['image'])
             if image.name != f'cjn-startup-{token}.png':
                 raise SystemExit('Unexpected startup capture filename.')
+            captures = [image, image.with_suffix('.json')]
             shutil.copyfile(image, args.output / f'{args.target}-startup.png')
-            image.unlink()
-            image.with_suffix('.json').unlink(missing_ok=True)
             evidence = {key: report[key] for key in (
                 'status', 'channels', 'volume', 'width', 'height', 'colors', 'nonBlackRatio')}
             (args.output / f'{args.target}-startup.json').write_text(json.dumps(evidence, indent=2))
             print('Packaged app launched directly: populated, non-black demo screen and initialized volume verified.')
             print(json.dumps(evidence))
         finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-            reader.join(timeout=2)
+            finish_probe(process, reader, captures)
+
 
 
 if __name__ == '__main__':
