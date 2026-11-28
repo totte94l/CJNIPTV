@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
 import '../../platform/video_capabilities.dart';
 import 'coordinator.dart';
+import 'diagnostics.dart';
 
-class NativePlayer implements PlayerPort {
+class NativePlayer implements PlayerPort, PlayerDiagnosticsPort {
   NativePlayer._({required bool hardwareVideo}) {
     video = VideoController(
       player,
@@ -54,6 +56,56 @@ class NativePlayer implements PlayerPort {
   Future<void> stop() => player.stop();
   @override
   Future<void> volume(double value) => player.setVolume(value);
+  @override
+  Future<PlaybackDiagnostics> diagnostics() async {
+    // Only these metadata properties are read. Never expose path, playlist,
+    // network headers, backend logs, or a stream URL in the info panel.
+    final native = player.platform;
+    Future<String?> property(String name) async {
+      if (native is! mk.NativePlayer) return null;
+      try {
+        return await native
+            .getProperty(name)
+            .timeout(const Duration(milliseconds: 750));
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final values = await Future.wait([
+      property('video-codec'),
+      property('audio-codec'),
+      property('estimated-vf-fps'),
+      property('video-bitrate'),
+      property('audio-bitrate'),
+      property('demuxer-cache-duration'),
+      property('hwdec-current'),
+    ]);
+    double? number(String? value) {
+      final n = double.tryParse(value ?? '');
+      return n != null && n.isFinite && n > 0 ? n : null;
+    }
+
+    String? label(String? value) =>
+        value != null && RegExp(r'^[A-Za-z0-9_. -]{1,64}$').hasMatch(value)
+        ? value
+        : null;
+    final state = player.state;
+    return PlaybackDiagnostics(
+      width: state.videoParams.w ?? state.width,
+      height: state.videoParams.h ?? state.height,
+      sampleRate: state.audioParams.sampleRate,
+      audioChannels: state.audioParams.channelCount,
+      fps: number(values[2]),
+      videoBitrate: number(values[3]),
+      audioBitrate: number(values[4]) ?? state.audioBitrate,
+      bufferSeconds: number(values[5]),
+      videoCodec: label(values[0]),
+      audioCodec: label(values[1]),
+      hardwareDecoder: label(values[6]),
+    );
+  }
+
   @override
   Future<void> dispose() async {
     for (final s in _subscriptions) {

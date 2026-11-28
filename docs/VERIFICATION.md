@@ -1,5 +1,13 @@
 # Verification record — 2026-11-28
 
+## 0.1.2 channel browsing and player refinements
+
+Local verification on the Linux `cjn-verify` container (Flutter 3.38.5 / Dart 3.10.4, debug widget tests): analyzer clean, 38 Dart tests passed in approximately 17 seconds, and 4 Python checks passed. The new tests exercise actual mouse scrollbar-thumb dragging through 10,000 synthetic channels with macOS widget behavior, both Channels and Guide, long names, mid-drag guide arrival and continued mocked playback. Rows remain virtualized (fewer than 30 ListTiles mounted); the same video subtree mounts once and receives exactly one explicit open. This is a regression scenario, not a universal hardware performance budget or proof of the user's original native crash cause.
+
+Other new checks cover progressive guide publication before the catalogue finishes, visible-channel priority, empty versus failed responses, account-scoped ordered list persistence with unavailable IDs, list creation/bulk selection without tuning, safe bounded artwork fetches, provider logo parsing without URL persistence, double-click return to split/mini, and the player information panel retaining session/surface identity. Schemas 0/1 migrate to 2.
+
+Native MP4/live-HLS checks now also read real decoder resolution/audio information, open Player info without retuning, and exercise desktop double-click plus a 10,000-channel scrollbar drag while real media plays. These require platform CI; results pending. The Mac startup correction and standalone package smoke gate remain enabled. Windows' previously observed absent audio endpoint remains an external limitation until rechecked.
+
 ## 0.1.1 cold-start correction and packaged-app proof
 
 The user reported an entirely black Mac window from the 0.1.0 artifact. The earlier component/integration evidence below did **not** exercise production `main()` on a cold launch and must not be read as proof that the packaged application started correctly.

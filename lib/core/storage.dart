@@ -34,7 +34,7 @@ class Vault implements SecretStore {
 class LocalStore {
   LocalStore(this.file);
   final File file;
-  Map<String, dynamic> data = {'schema': 1};
+  Map<String, dynamic> data = {'schema': 2};
   Future<void> _pending = Future.value();
   String? warning;
   Future<void> load() async {
@@ -43,9 +43,10 @@ class LocalStore {
       try {
         final value = await decodeState(await candidate.readAsString());
         final version = value['schema'] as int? ?? 0;
-        if (version > 1)
+        if (version > 2)
           throw const AppFailure('This data needs a newer app version.');
-        if (version == 0) value['schema'] = 1; // v0 keys already match v1.
+        // v2 adds optional, account-scoped channel lists; older keys are intact.
+        if (version < 2) value['schema'] = 2;
         data = value;
         if (candidate.path != file.path)
           warning = 'Recovered the previous saved state.';

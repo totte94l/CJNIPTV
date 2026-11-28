@@ -146,6 +146,7 @@ class XtreamProvider implements ChannelProvider {
         name: '${c['name'] ?? 'Unnamed channel'}',
         category: names['${c['category_id']}'] ?? 'Other',
         epgId: '${c['epg_channel_id'] ?? ''}',
+        logoUrl: '${c['stream_icon'] ?? ''}',
       );
     }
     return result.values.toList();
@@ -173,7 +174,9 @@ class XtreamProvider implements ChannelProvider {
       'stream_id': channel.streamId,
       'limit': '20',
     });
-    if (data is! Map || data['epg_listings'] is! List) return [];
+    if (data is! Map || data['epg_listings'] is! List) {
+      throw const AppFailure('The provider did not return a usable guide.');
+    }
     String decode(Object? v) {
       try {
         return utf8.decode(base64.decode('$v'));
@@ -199,6 +202,11 @@ class XtreamProvider implements ChannelProvider {
           start: DateTime.fromMillisecondsSinceEpoch(a * 1000, isUtc: true),
           end: DateTime.fromMillisecondsSinceEpoch(b * 1000, isUtc: true),
         ),
+      );
+    }
+    if ((data['epg_listings'] as List).isNotEmpty && result.isEmpty) {
+      throw const AppFailure(
+        'The provider guide has no usable timestamps. Try an XMLTV source.',
       );
     }
     return result;

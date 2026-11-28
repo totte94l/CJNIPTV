@@ -14,7 +14,7 @@ void main() {
         );
         final store = LocalStore(file);
         await store.load();
-        expect(store.data['schema'], 1);
+        expect(store.data['schema'], 2);
         await Future.wait([store.favorite('b:2'), store.favorite('a:3')]);
         final restored = LocalStore(file);
         await restored.load();

@@ -27,6 +27,7 @@ void main() {
               'name': 'Synthetic',
               'category_id': '7',
               'epg_channel_id': 'station',
+              'stream_icon': 'https://example.invalid/logo.png?token=synthetic',
             },
           ],
           'get_short_epg' => {
@@ -47,6 +48,9 @@ void main() {
       final provider = XtreamProvider(account(), BoundedHttp(client));
       final channels = await provider.channels();
       expect(channels.single.category, 'News');
+      expect(channels.single.logoUrl, contains('logo.png'));
+      expect(jsonEncode(channels.single.toJson()), isNot(contains('token')));
+      expect(Channel.fromJson(channels.single.toJson()).logoUrl, isEmpty);
       expect(channels.single.id, startsWith('${account().id}:'));
       final uri = await provider.stream(channels.single);
       expect(uri.pathSegments, ['prefix', 'live', 'user @', 'p/a?ss', '11.ts']);

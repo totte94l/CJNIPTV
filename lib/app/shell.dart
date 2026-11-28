@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/models.dart';
 import '../features/accounts/provider.dart';
+import '../features/channels/artwork.dart';
+import '../features/channels/channel_lists.dart';
+import '../features/channels/stable_channel_list.dart';
+import '../features/playback/diagnostics.dart';
 import '../features/epg/xmltv.dart';
 import '../features/playback/coordinator.dart';
 import 'state.dart';
@@ -72,7 +76,8 @@ class _LiveShellState extends State<LiveShell> {
   PlaybackCoordinator get p => s.playback;
   final search = TextEditingController();
   final scopes = <String, FocusScopeNode>{};
-  final channelFocus = <String, FocusNode>{};
+  late final artwork = ChannelArtwork(s.http);
+  Presentation _beforeFull = Presentation.split;
   final focusedChannel = <String, String>{};
   final guideOffset = ValueNotifier<double>(0);
   bool _atTvRoot = false;
@@ -81,13 +86,20 @@ class _LiveShellState extends State<LiveShell> {
   void dispose() {
     search.dispose();
     guideOffset.dispose();
-    for (final f in channelFocus.values) {
-      f.dispose();
-    }
     for (final f in scopes.values) {
       f.dispose();
     }
     super.dispose();
+  }
+
+  void _toggleFull() {
+    if (p.presentation == Presentation.full) {
+      p.present(_beforeFull);
+    } else {
+      _beforeFull = p.presentation;
+      p.present(Presentation.full);
+    }
+    setState(() => fullControlsVisible = true);
   }
 
   void dismiss() {
@@ -207,41 +219,46 @@ class _LiveShellState extends State<LiveShell> {
                           borderRadius: BorderRadius.circular(
                             full || overlay ? 0 : 18,
                           ),
-                          child: ColoredBox(
-                            color: Colors.black,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                widget.video,
-                                if (p.channel == null)
-                                  const Center(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.play_circle_outline,
-                                          size: 48,
-                                          color: accent,
-                                        ),
-                                        SizedBox(height: 16),
-                                        Text('Your next live moment'),
-                                        SizedBox(height: 8),
-                                        Text(
-                                          'Choose a channel to begin',
-                                          style: TextStyle(
-                                            color: Colors.white54,
+                          child: GestureDetector(
+                            key: const ValueKey('player-surface'),
+                            behavior: HitTestBehavior.opaque,
+                            onDoubleTap: widget.tv ? null : _toggleFull,
+                            child: ColoredBox(
+                              color: Colors.black,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  widget.video,
+                                  if (p.channel == null)
+                                    const Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.play_circle_outline,
+                                            size: 48,
+                                            color: accent,
                                           ),
-                                        ),
-                                      ],
+                                          SizedBox(height: 16),
+                                          Text('Your next live moment'),
+                                          SizedBox(height: 8),
+                                          Text(
+                                            'Choose a channel to begin',
+                                            style: TextStyle(
+                                              color: Colors.white54,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                if (p.phase == PlaybackPhase.connecting ||
-                                    p.phase == PlaybackPhase.buffering ||
-                                    p.phase == PlaybackPhase.recovering)
-                                  const Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                              ],
+                                  if (p.phase == PlaybackPhase.connecting ||
+                                      p.phase == PlaybackPhase.buffering ||
+                                      p.phase == PlaybackPhase.recovering)
+                                    const Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -409,10 +426,18 @@ class _LiveShellState extends State<LiveShell> {
     ),
   );
   Widget _navigation({bool horizontal = false}) {
-    const names = ['Channels', 'Favorites', 'Search', 'Guide', 'Settings'];
+    const names = [
+      'Channels',
+      'Favorites',
+      'Lists',
+      'Search',
+      'Guide',
+      'Settings',
+    ];
     const icons = [
       Icons.live_tv,
       Icons.star_border,
+      Icons.playlist_play,
       Icons.search,
       Icons.view_timeline_outlined,
       Icons.tune,
@@ -444,7 +469,10 @@ class _LiveShellState extends State<LiveShell> {
       ),
     );
     return horizontal
-        ? Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: items)
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: items),
+          )
         : Column(
             children: [
               const SizedBox(height: 24),
@@ -504,6 +532,7 @@ class _LiveShellState extends State<LiveShell> {
           SizedBox(
             height: 42,
             child: ListView.separated(
+              primary: false,
               scrollDirection: Axis.horizontal,
               itemCount: s.categories.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
@@ -512,6 +541,30 @@ class _LiveShellState extends State<LiveShell> {
                 selected: s.category == s.categories[i],
                 onSelected: (_) => s.filter(s.categories[i]),
               ),
+            ),
+          ),
+        if (s.section != 'Settings' &&
+            s.section != 'Lists' &&
+            s.channelLists.isNotEmpty)
+          DropdownButton<String>(
+            isExpanded: true,
+            value: s.selectedList ?? '',
+            items: [
+              const DropdownMenuItem(value: '', child: Text('All channels')),
+              for (final id in s.channelLists.keys)
+                DropdownMenuItem(
+                  value: id,
+                  child: Text(s.listName(id), overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (id) => s.selectList(id == '' ? null : id),
+          ),
+        if (s.section == 'Guide')
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              s.guideProgress,
+              style: const TextStyle(fontSize: 12, color: Colors.white60),
             ),
           ),
         if (s.section == 'Search')
@@ -531,6 +584,7 @@ class _LiveShellState extends State<LiveShell> {
   );
   Widget _content() {
     if (s.section == 'Settings') return _settings();
+    if (s.section == 'Lists') return _lists();
     final visible = s.visible;
     if (visible.isEmpty)
       return Center(
@@ -547,12 +601,21 @@ class _LiveShellState extends State<LiveShell> {
           ),
         ),
       );
-    return ListView.builder(
-      key: PageStorageKey('${s.section}:${s.category}'),
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-      itemCount: visible.length,
+    final showPrograms =
+        s.section == 'Guide' || s.section == 'Search' && s.query.isNotEmpty;
+    final rowHeight =
+        (widget.tv ? 100.0 : 84.0) *
+        math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14);
+    final favorites = s.store.favorites;
+    return StableChannelList(
+      key: PageStorageKey(
+        '${s.provider.accountId}:${s.section}:${s.category}:${s.selectedList}',
+      ),
+      extent: rowHeight + 6 + (showPrograms ? 120 : 0),
+      count: visible.length,
       itemBuilder: (context, i) {
         final c = visible[i];
+        s.prioritizeGuide(c);
         final programs = s.guide(c);
         final current = programs
             .where((p) => p.current(s.clock().toUtc()))
@@ -574,68 +637,53 @@ class _LiveShellState extends State<LiveShell> {
             ),
             child: Column(
               children: [
-                ListTile(
-                  focusNode: channelFocus.putIfAbsent(
-                    '${s.section}:${c.id}',
-                    FocusNode.new,
-                  ),
-                  onFocusChange: (focused) {
-                    if (focused) focusedChannel[s.section] = c.id;
-                  },
-                  autofocus: focusedChannel[s.section] == c.id,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  minVerticalPadding: widget.tv ? 18 : 6,
-                  leading: Container(
-                    width: 42,
-                    height: 42,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.primaries[i % Colors.primaries.length]
-                              .withValues(alpha: .4),
-                          const Color(0xff263444),
-                        ],
+                SizedBox(
+                  height: rowHeight,
+                  child: ListTile(
+                    onFocusChange: (focused) {
+                      if (focused) focusedChannel[s.section] = c.id;
+                    },
+                    autofocus: focusedChannel[s.section] == c.id,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    minVerticalPadding: widget.tv ? 18 : 6,
+                    leading: ChannelLogo(
+                      channel: c,
+                      artwork: artwork,
+                      allowHttp:
+                          s.provider is XtreamProvider &&
+                          (s.provider as XtreamProvider).account.allowHttp,
+                    ),
+                    title: Text(
+                      c.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      '${playing ? '${playbackLabel(p.phase)} · ' : ''}${current?.title ?? s.guideLabel(c)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    // Documented explicit row activation is the only browsing tune path.
+                    onTap: () => run(() => s.watch(c)),
+                    trailing: IconButton(
+                      tooltip: favorites.contains(c.id)
+                          ? 'Remove favorite ${c.name}'
+                          : 'Favorite ${c.name}',
+                      onPressed: () => run(() => s.favorite(c)),
+                      icon: Icon(
+                        favorites.contains(c.id)
+                            ? Icons.star
+                            : Icons.star_border,
+                        color: accent,
                       ),
-                    ),
-                    child: Text(
-                      c.name
-                          .substring(0, math.min(2, c.name.length))
-                          .toUpperCase(),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  title: Text(
-                    c.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${playing ? '${playbackLabel(p.phase)} · ' : ''}${current?.title ?? c.category}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  // Documented explicit row activation is the only browsing tune path.
-                  onTap: () => run(() => s.watch(c)),
-                  trailing: IconButton(
-                    tooltip: s.store.favorites.contains(c.id)
-                        ? 'Remove favorite ${c.name}'
-                        : 'Favorite ${c.name}',
-                    onPressed: () => run(() => s.favorite(c)),
-                    icon: Icon(
-                      s.store.favorites.contains(c.id)
-                          ? Icons.star
-                          : Icons.star_border,
-                      color: accent,
                     ),
                   ),
                 ),
-                if (s.section == 'Guide' ||
-                    s.section == 'Search' && s.query.isNotEmpty)
-                  _programs(c, programs),
+                if (showPrograms) _programs(c, programs),
               ],
             ),
           ),
@@ -655,21 +703,29 @@ class _LiveShellState extends State<LiveShell> {
         )
         .toList();
     if (displayed.isEmpty)
-      return Padding(
-        padding: const EdgeInsets.all(10),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'No guide available',
-                style: TextStyle(color: Colors.white54),
+      return SizedBox(
+        height: 120,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.guideLabel(c),
+                  style: TextStyle(color: Colors.white54),
+                ),
               ),
-            ),
-            TextButton(
-              onPressed: () => _mapping(c),
-              child: const Text('Map guide'),
-            ),
-          ],
+              IconButton(
+                tooltip: 'Retry guide ${c.name}',
+                onPressed: () => run(() => s.retryGuide(c)),
+                icon: const Icon(Icons.refresh),
+              ),
+              TextButton(
+                onPressed: () => _mapping(c),
+                child: const Text('Map guide'),
+              ),
+            ],
+          ),
         ),
       );
     return SizedBox(
@@ -756,8 +812,12 @@ class _LiveShellState extends State<LiveShell> {
           ),
           IconButton(
             tooltip: 'Full screen',
-            onPressed: () => p.present(Presentation.full),
-            icon: const Icon(Icons.fullscreen),
+            onPressed: _toggleFull,
+            icon: Icon(
+              p.presentation == Presentation.full
+                  ? Icons.fullscreen_exit
+                  : Icons.fullscreen,
+            ),
           ),
           IconButton(
             tooltip: 'Mini player',
@@ -792,6 +852,14 @@ class _LiveShellState extends State<LiveShell> {
               ),
             ),
           IconButton(
+            tooltip: 'Player info',
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => PlayerInfoDialog(playback: p),
+            ),
+            icon: const Icon(Icons.info_outline),
+          ),
+          IconButton(
             tooltip: 'Stop',
             onPressed: () => run(p.stop),
             icon: const Icon(Icons.stop),
@@ -811,6 +879,12 @@ class _LiveShellState extends State<LiveShell> {
     final current = c == null
         ? null
         : s.guide(c).where((x) => x.current(s.clock().toUtc())).firstOrNull;
+    final next = c == null
+        ? null
+        : s
+              .guide(c)
+              .where((x) => x.start.isAfter(s.clock().toUtc()))
+              .firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -833,10 +907,20 @@ class _LiveShellState extends State<LiveShell> {
             style: const TextStyle(color: Colors.white54),
           ),
         ],
+        if (next != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Next · ${_time(next.start)} · ${next.title}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
         const SizedBox(height: 16),
         Text(
           current?.description ??
-              'Browse freely. Select a channel to watch. Your stream stays with you.',
+              (c == null
+                  ? 'Browse freely. Select a channel to watch. Your stream stays with you.'
+                  : s.guideLabel(c)),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white60),
@@ -876,6 +960,72 @@ class _LiveShellState extends State<LiveShell> {
       ],
     ),
   );
+  Widget _lists() => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      const Text(
+        'Your channels, your order. Create a small collection for quick access.',
+      ),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: () => _editList(),
+        icon: const Icon(Icons.playlist_add),
+        label: const Text('Create channel list'),
+      ),
+      for (final id in s.channelLists.keys)
+        ListTile(
+          title: Text(s.listName(id)),
+          subtitle: Text(
+            '${s.listMembers(id).length} channels · saved across refreshes',
+          ),
+          onTap: () {
+            s.selectList(id);
+            s.navigate('Channels');
+          },
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Edit ${s.listName(id)}',
+                onPressed: () => _editList(id),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
+                tooltip: 'Delete ${s.listName(id)}',
+                onPressed: () async {
+                  final remove = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: Text('Delete ${s.listName(id)}?'),
+                      content: const Text(
+                        'This removes the list. Your channels and favorites remain available.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Delete list'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (remove == true) await run(() => s.deleteList(id));
+                },
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+        ),
+    ],
+  );
+  Future<void> _editList([String? id]) => showDialog<void>(
+    context: context,
+    builder: (_) => ChannelListEditor(state: s, id: id),
+  );
+
   Widget _settings() => ListView(
     padding: const EdgeInsets.all(20),
     children: [
@@ -916,6 +1066,10 @@ class _LiveShellState extends State<LiveShell> {
             child: const Text('Open-source licenses'),
           ),
         ],
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Channel logos come from your provider. Missing or unsupported artwork uses initials. Programme guides are loaded separately from video; not every provider supplies listings.',
       ),
       const SizedBox(height: 30),
       const Text(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../core/models.dart';
@@ -8,6 +9,8 @@ import '../features/accounts/provider.dart';
 import '../features/epg/xmltv.dart';
 import '../features/playback/coordinator.dart';
 import '../features/search/search_index.dart';
+
+enum GuideStatus { queued, loading, ready, empty, failed }
 
 class AppState extends ChangeNotifier {
   AppState({
@@ -26,6 +29,138 @@ class AppState extends ChangeNotifier {
   ChannelProvider provider;
   List<Channel> channels = [];
   final Map<String, List<Program>> providerGuide = {};
+  final Map<String, GuideStatus> guideStatus = {};
+  final _guideQueue = Queue<Channel>();
+  final _guidePriority = <String>{};
+  Timer? _guideUpdates;
+  Timer? _guideSearch;
+  int guideCompleted = 0, guideTotal = 0;
+  String? selectedList;
+  Map<String, dynamic> get channelLists => Map<String, dynamic>.from(
+    store.data['lists:${provider.accountId}'] as Map? ?? {},
+  );
+  List<String> listMembers(String id) =>
+      List<String>.from((channelLists[id] as Map?)?['channels'] as List? ?? []);
+  String listName(String id) =>
+      (channelLists[id] as Map?)?['name'] as String? ?? 'Channel list';
+  Future<void> saveList(String id, String name, List<String> members) async {
+    if (name.trim().isEmpty)
+      throw const AppFailure('Give your channel list a name.');
+    final key = 'lists:${provider.accountId}';
+    final previous = store.data[key];
+    store.data[key] = channelLists
+      ..[id] = {'name': name.trim(), 'channels': members.toSet().toList()};
+    try {
+      await store.save();
+    } catch (_) {
+      if (previous == null) {
+        store.data.remove(key);
+      } else {
+        store.data[key] = previous;
+      }
+      rethrow;
+    }
+    _notify();
+  }
+
+  Future<void> deleteList(String id) async {
+    final key = 'lists:${provider.accountId}';
+    final previous = store.data[key];
+    store.data[key] = channelLists..remove(id);
+    try {
+      await store.save();
+    } catch (_) {
+      store.data[key] = previous;
+      rethrow;
+    }
+    if (selectedList == id) selectedList = null;
+    _notify();
+  }
+
+  void selectList(String? id) {
+    selectedList = id;
+    category = 'All';
+    _notify();
+  }
+
+  String guideLabel(Channel c) {
+    final status = guideStatus[c.id];
+    final available = guide(c).any((p) => p.end.isAfter(clock().toUtc()));
+    if (available) {
+      return status == GuideStatus.loading || status == GuideStatus.queued
+          ? 'Saved guide · updating…'
+          : status == GuideStatus.failed
+          ? 'Saved guide · update failed'
+          : 'Guide available';
+    }
+    return switch (status) {
+      GuideStatus.queued => 'Guide queued · loading soon',
+      GuideStatus.loading => 'Loading guide…',
+      GuideStatus.empty =>
+        'Provider has no upcoming listings · import XMLTV in Settings',
+      GuideStatus.failed => 'Guide request failed · retry or import XMLTV',
+      GuideStatus.ready => 'No upcoming listings · check guide mapping',
+      null => 'Guide not loaded · retry or import XMLTV',
+    };
+  }
+
+  String get guideProgress => guideCompleted < guideTotal
+      ? 'Loading provider guide · $guideCompleted / $guideTotal channels checked'
+      : 'Provider guide checked · $guideCompleted channels. Missing listings? Add XMLTV in Settings.';
+  // Promoting visible/playing rows changes metadata priority only, never playback.
+  void prioritizeGuide(Channel c) {
+    if (guideStatus[c.id] == GuideStatus.queued && _guidePriority.add(c.id)) {
+      _guideQueue.addFirst(c);
+    }
+  }
+
+  void _publishGuide() {
+    _guideUpdates ??= Timer(const Duration(milliseconds: 200), () {
+      _guideUpdates = null;
+      _searchIndex = null;
+      if (query.trim().isNotEmpty) {
+        _guideSearch ??= Timer(const Duration(seconds: 2), () {
+          _guideSearch = null;
+          if (_alive) _invalidateSearch();
+        });
+      }
+      _notify();
+    });
+  }
+
+  Future<void> retryGuide(Channel c) async {
+    if (guideStatus[c.id] == GuideStatus.loading) return;
+    final epoch = _epoch;
+    final wasQueued = guideStatus[c.id] == GuideStatus.queued;
+    guideStatus[c.id] = GuideStatus.loading;
+    _notify();
+    await _fetchGuide(c, provider, epoch);
+    if (epoch == _epoch) {
+      if (wasQueued) guideCompleted++;
+      await store.save();
+      _invalidateSearch();
+      _notify();
+    }
+  }
+
+  Future<void> _fetchGuide(
+    Channel c,
+    ChannelProvider current,
+    int epoch,
+  ) async {
+    try {
+      final result = await current.guide(c);
+      if (epoch != _epoch) return;
+      providerGuide[c.id] = result;
+      store.data['epg:${c.id}'] = result.map((p) => p.toJson()).toList();
+      guideStatus[c.id] = result.isEmpty
+          ? GuideStatus.empty
+          : GuideStatus.ready;
+    } catch (_) {
+      if (epoch == _epoch) guideStatus[c.id] = GuideStatus.failed;
+    }
+  }
+
   final Map<String, GuideData> external = {};
   final Map<String, String> sourceErrors = {};
   final Set<String> refreshingSources = {};
@@ -137,18 +272,28 @@ class AppState extends ChangeNotifier {
     ChannelProvider current,
     int epoch,
   ) async {
-    // Four workers, independent failures, and stale refresh cancellation.
-    var index = 0;
+    _guideQueue.clear();
+    _guidePriority.clear();
+    guideStatus.clear();
+    guideCompleted = 0;
+    guideTotal = list.length;
+    for (final c in list) {
+      guideStatus[c.id] = GuideStatus.queued;
+    }
+    _guideQueue.addAll(list);
+    final playing = playback.channel;
+    if (playing != null) prioritizeGuide(playing);
     await Future.wait(
       List.generate(4, (_) async {
-        while (index < list.length && epoch == _epoch) {
-          final c = list[index++];
-          try {
-            final result = await current.guide(c);
-            if (epoch != _epoch) return;
-            providerGuide[c.id] = result;
-            store.data['epg:${c.id}'] = result.map((p) => p.toJson()).toList();
-          } catch (_) {}
+        while (_guideQueue.isNotEmpty && epoch == _epoch) {
+          final c = _guideQueue.removeFirst();
+          if (guideStatus[c.id] != GuideStatus.queued) continue;
+          guideStatus[c.id] = GuideStatus.loading;
+          _publishGuide();
+          await _fetchGuide(c, current, epoch);
+          if (epoch != _epoch) return;
+          guideCompleted++;
+          _publishGuide();
         }
       }),
     );
@@ -221,15 +366,36 @@ class AppState extends ChangeNotifier {
     _notify();
   }
 
-  List<String> get categories => [
-    'All',
-    ...(channels.map((c) => c.category).toSet().toList()..sort()),
-  ];
-  List<Channel> get visible => channels.where((c) {
-    if (section == 'Favorites' && !store.favorites.contains(c.id)) return false;
-    if (category != 'All' && category != c.category) return false;
-    return query.trim().isEmpty || (_searchMatches?.contains(c.id) ?? false);
-  }).toList();
+  List<Channel>? _categoryChannels;
+  List<String> _categories = const ['All'];
+  List<String> get categories {
+    if (!identical(_categoryChannels, channels)) {
+      _categoryChannels = channels;
+      _categories = [
+        'All',
+        ...(channels.map((c) => c.category).toSet().toList()..sort()),
+      ];
+    }
+    return _categories;
+  }
+
+  List<Channel> get visible {
+    final favorites = store.favorites;
+    final members = selectedList == null ? null : listMembers(selectedList!);
+    final membership = members?.toSet();
+    final result = channels.where((c) {
+      if (section == 'Favorites' && !favorites.contains(c.id)) return false;
+      if (membership != null && !membership.contains(c.id)) return false;
+      if (category != 'All' && category != c.category) return false;
+      return query.trim().isEmpty || (_searchMatches?.contains(c.id) ?? false);
+    }).toList();
+    if (members != null) {
+      final order = {for (var i = 0; i < members.length; i++) members[i]: i};
+      result.sort((a, b) => order[a.id]!.compareTo(order[b.id]!));
+    }
+    return result;
+  }
+
   List<Program> guide(Channel c) {
     var p = providerGuide[c.id];
     if (p == null) {
@@ -250,7 +416,11 @@ class AppState extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> watch(Channel c) => playback.tune(c, provider.stream);
+  Future<void> watch(Channel c) {
+    prioritizeGuide(c);
+    return playback.tune(c, provider.stream);
+  }
+
   Future<void> connect(XtreamAccount account) async {
     final next = XtreamProvider(account, http);
     final result = await next
@@ -264,6 +434,7 @@ class AppState extends ChangeNotifier {
     channels = result;
     providerGuide.clear();
     category = 'All';
+    selectedList = null;
     search('');
     _invalidateSearch();
     store.data['account'] = account.id;
@@ -285,6 +456,7 @@ class AppState extends ChangeNotifier {
     if (active != null) await vault.delete('account:$active');
     store.data.remove('account');
     store.data.remove('cache:$id');
+    store.data.remove('lists:$id');
     store.data.removeWhere((key, _) => key.startsWith('epg:$id:'));
     store.data['favorites'] = store.favorites
         .where((c) => !c.startsWith('$id:'))
@@ -297,6 +469,7 @@ class AppState extends ChangeNotifier {
       media: const String.fromEnvironment('TEST_MEDIA'),
     );
     category = 'All';
+    selectedList = null;
     search('');
     _invalidateSearch();
     await store.save();
@@ -488,6 +661,8 @@ class AppState extends ChangeNotifier {
     }
     _alive = false;
     ++_epoch;
+    _guideUpdates?.cancel();
+    _guideSearch?.cancel();
     _timer?.cancel();
     _searchTimer?.cancel();
     ++_searchGeneration;

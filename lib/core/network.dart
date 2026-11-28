@@ -18,11 +18,13 @@ class BoundedHttp {
     Uri uri, {
     int limit = 16 * 1024 * 1024,
     RequestCancellation? cancellation,
+    int attempts = 3,
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     // No redirects: prevents scheme downgrade and credential forwarding.
-    for (var attempt = 0; attempt < 3; attempt++) {
+    for (var attempt = 0; attempt < attempts; attempt++) {
       final deadline = RequestCancellation();
-      final timer = Timer(const Duration(seconds: 45), deadline.cancel);
+      final timer = Timer(timeout * 3, deadline.cancel);
       try {
         if (cancellation?.cancelled ?? false)
           throw const AppFailure('Request cancelled.');
@@ -34,15 +36,13 @@ class BoundedHttp {
             if (cancellation != null) cancellation.future,
           ]),
         )..followRedirects = false;
-        final response = await client
-            .send(request)
-            .timeout(const Duration(seconds: 15));
+        final response = await client.send(request).timeout(timeout);
         if (response.statusCode == 401 || response.statusCode == 403) {
           throw const AppFailure(
             'Access denied. Check your account or source credentials.',
           );
         }
-        if (response.statusCode >= 500 && attempt < 2) {
+        if (response.statusCode >= 500 && attempt < attempts - 1) {
           deadline.cancel();
           await Future<void>.delayed(
             Duration(milliseconds: 250 * (1 << attempt)),
@@ -55,9 +55,7 @@ class BoundedHttp {
           );
         }
         final result = <int>[];
-        await for (final chunk in response.stream.timeout(
-          const Duration(seconds: 15),
-        )) {
+        await for (final chunk in response.stream.timeout(timeout)) {
           if (result.length + chunk.length > limit)
             throw const AppFailure('Download exceeds the import limit.');
           result.addAll(chunk);
@@ -68,7 +66,7 @@ class BoundedHttp {
       } catch (_) {
         if (cancellation?.cancelled ?? false)
           throw const AppFailure('Request cancelled.');
-        if (attempt == 2)
+        if (attempt == attempts - 1)
           throw const AppFailure(
             'Connection failed. Check your network and retry.',
           );

@@ -1,5 +1,6 @@
 // Deliberately separate from mock CI. Requires a real target and permitted media.
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -9,13 +10,17 @@ import 'package:http/http.dart' as http;
 import 'package:cjn_iptv/app/shell.dart';
 import 'package:cjn_iptv/app/state.dart';
 import 'package:cjn_iptv/core/network.dart';
+import 'package:cjn_iptv/core/models.dart';
 import 'package:cjn_iptv/core/storage.dart';
 import 'package:cjn_iptv/features/accounts/provider.dart';
 import 'package:cjn_iptv/features/playback/coordinator.dart';
+import 'package:cjn_iptv/features/playback/diagnostics.dart';
 import 'package:cjn_iptv/features/playback/native_player.dart';
 import '../test/support.dart' show MemoryVault;
 
-class CountingNative implements PlayerPort {
+class CountingNative implements PlayerPort, PlayerDiagnosticsPort {
+  @override
+  Future<PlaybackDiagnostics> diagnostics() => native.diagnostics();
   CountingNative(this.native);
   final NativePlayer native;
   int opens = 0, stops = 0, volumes = 0, disposals = 0;
@@ -146,6 +151,74 @@ void main() {
       );
       expect(port.native.player.state.playing, isTrue, reason: diagnostics());
       expect(port.opens, 1, reason: diagnostics());
+      if (!Platform.isAndroid) {
+        final original = state.channels;
+        state.channels = List.generate(
+          10000,
+          (i) => Channel(
+            id: 'stress:$i',
+            name: 'Synthetic station $i',
+            category: 'Stress',
+            streamId: '$i',
+          ),
+        );
+        state.filter('All');
+        await elapse(const Duration(milliseconds: 350));
+        final list = find.byKey(const ValueKey('channel-scroll-list'));
+        final scroll = tester.widget<ListView>(list).controller!;
+        final rect = tester.getRect(list);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset(rect.right - 5, rect.top + 12));
+        await mouse.down(Offset(rect.right - 5, rect.top + 12));
+        for (var step = 1; step <= 12; step++) {
+          await mouse.moveTo(
+            Offset(
+              rect.right - 5,
+              rect.top + 12 + (rect.height - 40) * step / 12,
+            ),
+          );
+          await elapse(const Duration(milliseconds: 25));
+        }
+        await mouse.up();
+        await mouse.removePointer();
+        expect(
+          scroll.offset,
+          greaterThan(scroll.position.maxScrollExtent * .8),
+        );
+        expect(port.opens, 1);
+        state.channels = original;
+        state.filter('All');
+        await elapse(const Duration(milliseconds: 350));
+      }
+      final info = await port.diagnostics();
+      expect(info.width, 1280);
+      expect(info.height, 720);
+      expect(info.audioChannels, greaterThan(0));
+      expect(info.sampleRate, greaterThan(0));
+      expect(info.fields.values.any((value) => value.contains('://')), isFalse);
+      await tester.tap(find.byTooltip('Player info'));
+      await tester.pump();
+      await elapse(const Duration(seconds: 1));
+      expect(find.text('1280 × 720'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pump();
+      if (!Platform.isAndroid) {
+        Future<void> doubleClick() async {
+          final point = tester.getCenter(
+            find.byKey(const ValueKey('player-surface')),
+          );
+          await tester.tapAt(point);
+          await elapse(const Duration(milliseconds: 60));
+          await tester.tapAt(point);
+          await elapse(const Duration(milliseconds: 350));
+        }
+
+        await doubleClick();
+        expect(coordinator.presentation, Presentation.full);
+        await doubleClick();
+        expect(coordinator.presentation, Presentation.split);
+        expect(port.opens, 1);
+      }
       final identity = coordinator.session;
       final volume = port.native.player.state.volume;
       var position = port.native.player.state.position;

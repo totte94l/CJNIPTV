@@ -5,8 +5,11 @@ class Channel {
     required this.category,
     required this.streamId,
     this.epgId = '',
+    this.logoUrl = '',
   });
   final String id, name, category, streamId, epgId;
+  // Provider artwork URLs can contain tokens. Keep them in memory only.
+  final String logoUrl;
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,

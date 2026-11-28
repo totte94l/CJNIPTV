@@ -20,7 +20,7 @@ AppState owns catalog/guide/preferences/navigation, and PlaybackCoordinator owns
 
 ## Recoverable structured storage
 
-Versioned JSON in application support storage is appropriate for the initial slice, avoids a database/native migration dependency, and supports atomic snapshots with a previous copy. Writes are serialized. Schema 0 migrates to 1 without renaming its existing keys; future unknown schemas fail without being overwritten. Credentials and complete private source locations are exclusively in platform-backed secure storage. JSON snapshot size, indexing and migration to a database should be driven by measured provider-scale performance, not claimed adequate without evidence.
+Versioned JSON in application support storage is appropriate for the initial slice, avoids a database/native migration dependency, and supports atomic snapshots with a previous copy. Writes are serialized. Schemas 0/1 migrate to 2 without renaming their existing keys (v2 adds account-scoped curated lists); future unknown schemas fail without being overwritten. Credentials and complete private source locations are exclusively in platform-backed secure storage. JSON snapshot size, indexing and migration to a database should be driven by measured provider-scale performance, not claimed adequate without evidence.
 
 ## Bounded guide ingestion
 
@@ -37,3 +37,9 @@ GuideData builds an immutable channel index during import/restoration, so a row 
 ## Single-app macOS Keychain
 
 The app does not share secrets with other applications. The pinned flutter_secure_storage 11.2.0 [primary documentation](https://pub.dev/packages/flutter_secure_storage/versions/11.2.0) explains that Keychain Sharing requires provisioning and documents `MacOsOptions(usesDataProtectionKeychain: false)` for apps without sharing. Vault uses that OS login Keychain mode with the service `dev.cjn.live.credentials`, and removes only the default unused sharing entitlement. The app sandbox and network/file restrictions remain enabled; no plaintext fallback is introduced. Real native API round-trip/deletion is tested separately from MemoryVault; signed distribution and cross-process persistence remain hardware/signing verification gates.
+
+## Large catalogues and optional metadata (0.1.2)
+
+Channel/guide rows use one explicitly owned scroll controller and fixed extents, including an equal-height empty guide area. Guide arrival and long names cannot change row geometry during thumb dragging. Flutter owns each virtual row's focus node; only the last focused identifier is retained. Category names are cached per catalogue snapshot, and favorites are materialized once per filter pass.
+
+Provider guide workers publish partial metadata on a throttled UI update, prioritize visible/current channels and expose per-channel state. Guide failures retain prior data; search indexing is refreshed in batches. Artwork URLs remain transient because provider URL paths/queries may be credentials. Artwork requests, sizes and memory are bounded. Native diagnostics read a whitelist of decoder properties through an optional port, separate from playback commands; missing metrics remain explicitly unknown.
