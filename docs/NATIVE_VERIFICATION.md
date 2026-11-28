@@ -8,7 +8,7 @@ Run `bash tool/generate_test_media.sh /tmp/cjn-test.mp4` on a host with FFmpeg. 
 
 Use a local file on desktop (`file:///C:/Temp/cjn-test.mp4`, `file:///tmp/cjn-test.mp4`). Android can use a device-readable file or an HTTP server on a permitted LAN; emulator host alias is `10.0.2.2`. For macOS sandboxed local-file access, select a permitted path or use a local HTTP test server; OS sandbox permissions must not be disabled to hide a failure.
 
-For a live/HLS verification, generate synthetic HLS segments using FFmpeg's lavfi sources, `-re`, `libx264`, `aac`, `-f hls -hls_time 2 -hls_list_size 6`, and serve the output directory over a permitted local HTTP server. Do not use subscription media as a test fixture. Repeat both the deterministic file and the live source checks; finite-file playback alone does not establish live reconnect behavior.
+The generator uses two-second keyframes. `run_native_check.py --live-hls` loops this fixture in real time with FFmpeg into a rolling six-segment/two-second HLS window without an end marker, serves only its manifest/segments, runs the same native continuity test, then tears down the server/encoder. It does not use subscription media. Repeat both finite-file and live-source checks; neither establishes live reconnect behavior without the interruption checklist below.
 
 ## Automated native preflight
 
@@ -21,11 +21,16 @@ flutter test integration_test/native_continuity_test.dart -d YOUR_ANDROID_TV_DEV
 python3 tool/run_secure_storage_check.py macos
 python tool/run_secure_storage_check.py windows
 python3 tool/run_secure_storage_check.py YOUR_ANDROID_TV_DEVICE
+python3 tool/run_native_check.py macos /tmp/cjn-test.mp4 --live-hls
+python tool/run_native_check.py windows C:/Temp/cjn-test.mp4 --live-hls
+python3 tool/run_native_check.py emulator-5554 /tmp/cjn-test.mp4 --live-hls
 ```
 
 Only run the matching host/device command. The macOS helper serves only the generated fixture over an ephemeral loopback HTTP port with byte-range support so sandbox file grants are not required. Windows reads the local generated file. Missing media is a failure, not a silent skip. The file also tests real platform secure storage with a unique synthetic key, verifies read-back, deletes only that test key, and verifies removal. It does not prove cross-process persistence. The decoder test uses real media_kit, checks advancing position, nonzero decoded video dimensions/audio channels, one open, unchanged coordinator identity and no stop/dispose/volume calls through all presentations and sections. It does **not** measure acoustic output, black frames or GPU surface loss; use the next section too.
 
 `run_secure_storage_check.py` additionally runs a write phase and a verify/delete phase in separate application processes with a fresh random synthetic key. CI runs it on each platform before decoding. It requires the same installation/data directory to persist between invocations; no production account is touched. If interrupted between phases, only the synthetic key remains in that test app's vault. Do not clear a user's entire vault to clean it up.
+
+For a physical Android TV, use its Flutter device ID plus `--media-host=YOUR_PERMITTED_LAN_IP` with the HLS helper. Android serving binds the host interfaces to make the synthetic fixture reachable; desktop serving binds loopback. The server exposes only the generated fixture/segment names. Current live-HLS and cross-process checks are pending their CI results; earlier Android evidence in the table is finite MP4 decoding.
 
 ## Human-observed continuity
 

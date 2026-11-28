@@ -66,6 +66,7 @@ jobs:
             flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
             python3 tool/run_secure_storage_check.py emulator-5554
             flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
+            python3 tool/run_native_check.py emulator-5554 "$RUNNER_TEMP/cjn-test.mp4" --live-hls
       - uses: actions/upload-artifact@v4
         with:
           name: android-debug
@@ -104,6 +105,9 @@ jobs:
       - name: Verify native decoder continuity
         shell: bash
         run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4"
+      - name: Verify live HLS continuity
+        shell: bash
+        run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4" --live-hls
       - name: Collect macOS startup diagnostics
         if: failure() && runner.os == 'macOS'
         run: |
