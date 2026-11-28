@@ -1,10 +1,10 @@
 # CJN Live
 
-**Startup fix in progress:** the original desktop downloads had a cold-start deadlock before the first screen. Component playback tests missed the production entrypoint's initial volume call. Startup now paints before native setup, mounts the video before player commands, and provides a bounded Retry state. CI is adding a direct launch and non-black UI capture of the exact packaged desktop app; use the replacement build after that check passes.
+**Version 0.1.1 fixes the black-window startup failure.** The packaged Mac and Windows apps now pass direct launch checks that capture their actual populated first screen. Startup paints before native setup, mounts the video before player commands, and provides a bounded Retry state. Earlier component tests missed the production entrypoint's initial volume call; those results were not proof of standalone startup.
 
 Flutter/Dart IPTV client targeting **Android TV, Windows, and macOS**. Android TV uses a dark, spacious remote interface; desktop uses compact channel rows, split browsing and a mini-player. Apple TV is a visual reference, not a deployment target. There is no bundled subscription, channel content, VOD, recording, or telemetry.
 
-**Status: 29 unit/widget tests, all three debug builds and mock platform flows pass.** OS-backed credential storage passes restart and deletion checks on all targets using synthetic credentials. Android TV and macOS pass separate native MP4 and rolling live-HLS continuity tests, including browsing, every player layout and Hide/Show controls. Windows native playback is blocked by the hosted runner's missing sound device; its checks remain failing. macOS automatically uses software rendering when its required OpenGL context is unavailable. Visible video, audible continuity and physical input checks remain open. See [CI evidence](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264), [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1), the [verification record](docs/VERIFICATION.md) and [native checklist](docs/NATIVE_VERIFICATION.md).
+**Status: 32 unit/widget tests, all three debug builds and mock platform flows pass.** Packaged Mac/Windows standalone UI launch checks pass. OS-backed credential storage passes restart and deletion checks on all targets using synthetic credentials. Android TV and macOS pass separate native MP4 and rolling live-HLS continuity tests, including browsing, every player layout and Hide/Show controls. Windows native playback is blocked by the hosted runner's missing sound device; its checks remain failing. macOS automatically uses software rendering when its required OpenGL context is unavailable. Physical video/audio and input checks remain open. See [0.1.1 CI evidence](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950), [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1), the [verification record](docs/VERIFICATION.md) and [native checklist](docs/NATIVE_VERIFICATION.md).
 
 ## Toolchain and setup
 
@@ -71,17 +71,19 @@ flutter build macos --debug
 
 Android output is `build/app/outputs/flutter-apk/app-debug.apk`; Windows output is `build/windows/x64/runner/Debug/` (keep the whole directory); macOS output is `build/macos/Build/Products/Debug/cjn_iptv.app`. Release signing/notarization and installers are separate work. Android CI needs `/dev/kvm` access for the API 36 TV emulator; the workflow checks this explicitly.
 
-CI restores `lib/main.dart` after integration tests before uploading debug artifacts. Use artifacts from a run containing that restoration step; earlier test runs uploaded the integration entrypoint. A debug artifact can be available while a native verification check is failing; inspect the checks and verification record before treating a target as verified.
+CI restores `lib/main.dart` after integration tests before uploading debug artifacts. Desktop downloads additionally require the packaged-app launch/pixel check to pass. Use the 0.1.1 artifacts below: some earlier runs uploaded test entrypoints, and the initial restored main entrypoint had a cold-start deadlock. A debug artifact can be available while an independent native playback check is failing; inspect the checks before treating a target as fully verified.
 
 The macOS artifact contains `cjn-macos-debug.tar.gz`; extract with `tar -xzf cjn-macos-debug.tar.gz` to preserve executable modes and framework symlinks. Windows artifacts contain only the final runner directory. Android uses debug-key signing, Windows is unsigned, and macOS is ad-hoc signed; these are development outputs. Rebuilding an ad-hoc macOS app can trigger OS Keychain authorization; the restart check intentionally relaunches an unchanged binary.
 
-The earlier `c7b85d7` artifacts built successfully but their standalone startup was not tested. The initial volume call could wait forever for an unpainted video controller. Their download links are withdrawn here; replacement version **0.1.1** must pass the packaged-app first-screen check before upload.
+Verified 0.1.1 application source `b1be721` produced these replacements. Quit the old application completely before replacing its `.app`/runner folder. No settings reset or credential deletion is needed. GitHub Actions retention applies.
 
 | Target | Download | Observed verification |
 | --- | --- | --- |
-| Android TV | Replacement build pending | Earlier component checks passed; shared startup ordering corrected |
-| Windows | Replacement build pending | Component checks/credentials passed; native audio still needs an audio-enabled host |
-| macOS | Replacement build pending | Component playback/credentials passed; direct packaged-app launch now required |
+| Android TV | [0.1.1 debug APK](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272612141) | Build, TV manifest, mock flow, native MP4/live HLS and credential restart passed; shared startup ordering corrected |
+| Windows | [0.1.1 debug runner folder](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272349035) | Direct packaged-app UI launch, mock flow and credential restart passed; native audio still needs an audio-enabled host |
+| macOS | [0.1.1 debug app archive](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272701050) | Direct launch of extracted package and non-black UI capture passed, with 48 demo channels and initialized volume; component MP4/live HLS and credential checks also passed |
+
+[Mac startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272895684) and [Windows startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272443323) contain the actual rendered demo screen and safe readiness metadata.
 
 ## Container SDK alternative
 
@@ -146,7 +148,7 @@ Run host-specific commands on the corresponding OS. Unit/widget fixtures are off
 
 Use a disposable installation/device/profile for platform integration tests. Flutter's Android test teardown uninstalls the app and clears its data; do not run those commands over an installation containing real account data. The dedicated credential-restart helper preserves the installation between its two phases.
 
-CI defines formatting/analysis/unit checks, Android debug APK + compiled TV manifest inspection + API 36 Android TV x86-64 emulator integration, and Windows/macOS debug builds + mock integration. Each target runs separate native decoder checks using synthetic MP4 and rolling live HLS, plus credential persistence across two real processes. In run 46133514264, Dart, Android and macOS jobs passed. Windows built, passed its mock flow and credential restart, then failed MP4/HLS native checks with audio-output errors and zero sound devices. Native failures remain failing checks; tests do not substitute a null audio sink. All final artifacts rebuild `lib/main.dart`. See [NATIVE_VERIFICATION.md](docs/NATIVE_VERIFICATION.md) for exact evidence and reproduction.
+CI defines formatting/analysis/unit checks, Android debug APK + compiled TV manifest inspection + API 36 Android TV x86-64 emulator integration, and Windows/macOS debug builds + mock integration. Each target runs separate native decoder checks using synthetic MP4 and rolling live HLS, plus credential persistence across two real processes. In 0.1.1 run 46167735950, Dart, Android and macOS jobs passed. Both desktop packages also passed direct standalone launches and actual rendered UI captures. Windows failed its independent MP4/HLS native checks with audio-output errors and zero sound devices. These remain failing checks; no null audio sink substitutes for verification. See [NATIVE_VERIFICATION.md](docs/NATIVE_VERIFICATION.md).
 
 ## Architecture, dependencies and remaining gates
 

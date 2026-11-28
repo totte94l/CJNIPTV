@@ -1,5 +1,20 @@
 # Verification record — 2026-11-28
 
+## 0.1.1 cold-start correction and packaged-app proof
+
+The user reported an entirely black Mac window from the 0.1.0 artifact. The earlier component/integration evidence below did **not** exercise production `main()` on a cold launch and must not be read as proof that the packaged application started correctly.
+
+Root cause was verified against the pinned package source: `VideoController` marks the player video-attached and initializes after a Flutter frame; native `setVolume` waits for the attached controller. Production `main()` awaited initial volume before calling `runApp`, preventing the required frame. Version 0.1.1 paints loading first, mounts the real app/video, then initializes volume. Startup now has a redacted, bounded Retry state and closes failed/late sessions. Three new regression cases cover frame ordering, retry/disposal, and stale initialization after a timeout.
+
+[Run 46167735950](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950), source **`b1be721f96ad31a176a3b711a96432f80e33cee6`**:
+
+- Formatting, analysis, **32 Dart tests** and **4 Python tests** passed. All platform builds and existing mock/native checks ran again; Android/macOS jobs passed. Windows remains failing only its two native playback cases on a host with zero sound devices.
+- The final Mac tar archive was extracted to a fresh temporary location and its executable launched directly, without Flutter test/driver or warm frames. It reached an actual rendered **800×600** demo UI, **48 channels**, native volume **80**, 64 sampled colors and **90.75% non-black samples**. The app wrote its own rendered frame, which was downloaded and visually inspected: channel rows, navigation and player controls are visible.
+- The final Windows runner folder was copied and its executable launched the same way. It reached a **1028×681** UI with 48 channels, volume 80, 64 sampled colors and **90.27% non-black samples**. This confirms UI startup, not playback with a working audio endpoint.
+- The packaged-app checks are required before desktop artifact upload. The local debug probe is explicitly opted in by a random environment token, refuses private account/source/favorite/mapping data, captures only the application canvas and emits whitelisted metadata. Ordinary launches capture nothing; release builds disable it.
+
+Replacement [Mac app](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272701050), [Windows runner](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272349035), and [Android APK](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272612141). Evidence: [Mac startup image/JSON](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272895684), [Windows startup image/JSON](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950/artifacts/15272443323). Earlier 0.1.0 download links below are historical diagnostics, not recommended app builds.
+
 ## Repository and toolchain
 
 `/workspace/CJNIPTV` initially had an unborn `work` branch and a fetched `origin/main` containing only `AGENTS.md`. The contract was restored from that ref; no existing app source was replaced.
@@ -66,7 +81,7 @@ Further actual evidence:
 - `dart compile kernel integration_test/secure_restart_driver.dart` succeeded for the host-side native test driver. Formatter/analyzer and all 29 unit/widget cases passed after adding focused full-screen Hide/Show; the 5 affected shell tests also passed after correcting the playing-channel favorite indicator.
 - CI rebuilds `lib/main.dart` after integration before artifact upload. macOS uses a tar archive to retain executable modes/framework symlinks; a synthetic archive/extract check preserved both. Early artifacts from before the restoration step contain test entrypoints and are not product packages.
 
-## Final application-source verification
+## Historical 0.1.0 component verification (not standalone startup)
 
 [Run 46133514264](https://github.com/totte94l/CJNIPTV/actions/runs/46133514264) tested application source **`c7b85d73923b5024b7ce36d94f1f720586128f7b`**. Final documentation updates do not change that application source.
 

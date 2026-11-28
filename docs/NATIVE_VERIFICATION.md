@@ -2,6 +2,17 @@
 
 **Automated native checks pass on Android TV and macOS; Windows is blocked by its runner's missing audio device.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. Complete this checklist before stating the entire playback contract is satisfied.
 
+Version 0.1.1 additionally verifies the actual production desktop entrypoint on a cold launch. The previous 0.1.0 component tests missed an initial-volume/first-frame deadlock. [Run 46167735950](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950) launches the final extracted Mac package and copied Windows runner directly, verifies initialized volume and populated demo channels, and captures a non-black rendered first screen. Both passed. This is separate from decoded media and acoustic/surface continuity checks below.
+
+On a disposable demo profile, reproduce with:
+
+```sh
+python3 tool/smoke_desktop_app.py macos cjn-macos-debug.tar.gz --output /tmp/cjn-startup-proof
+python tool/smoke_desktop_app.py windows C:/path/to/Debug/cjn_iptv.exe --output C:/Temp/cjn-startup-proof
+```
+
+Only run the matching host command. The debug-only opt-in probe captures the app's own canvas, not the desktop; normal launches and all release builds capture nothing. Account/source/favorite/mapping data cause the capture to be refused. The helper terminates only its launched test process and preserves saved settings.
+
 Use a **disposable test installation/device/profile**, without real provider data. Flutter 3.38.5's `flutter test` uninstalls Android integration apps and clears their data on teardown. The dedicated restart helper preserves its Android installation using `--keep-app-running` plus `adb shell am force-stop`; it never uses uninstall/clear-data between its phases.
 
 ## Prepare a permitted deterministic source
