@@ -199,6 +199,7 @@ void main() {
       expect(info.audioCodec, 'aac');
       expect(info.fps, greaterThan(0));
       expect(info.fields.values.any((value) => value.contains('://')), isFalse);
+      await tester.ensureVisible(find.byTooltip('Player info'));
       await tester.tap(find.byTooltip('Player info'));
       await tester.pump();
       await elapse(const Duration(seconds: 1));

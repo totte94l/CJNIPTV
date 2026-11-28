@@ -820,6 +820,14 @@ class _LiveShellState extends State<LiveShell> {
             ),
           ),
           IconButton(
+            tooltip: 'Player info',
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => PlayerInfoDialog(playback: p),
+            ),
+            icon: const Icon(Icons.info_outline),
+          ),
+          IconButton(
             tooltip: 'Mini player',
             onPressed: () => p.present(Presentation.mini),
             icon: const Icon(Icons.picture_in_picture_alt),
@@ -851,14 +859,6 @@ class _LiveShellState extends State<LiveShell> {
                     : Icons.star_border,
               ),
             ),
-          IconButton(
-            tooltip: 'Player info',
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => PlayerInfoDialog(playback: p),
-            ),
-            icon: const Icon(Icons.info_outline),
-          ),
           IconButton(
             tooltip: 'Stop',
             onPressed: () => run(p.stop),

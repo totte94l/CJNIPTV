@@ -52,6 +52,32 @@ AppState makeState(
 );
 
 void main() {
+  testWidgets('player info is directly reachable in a narrow TV split layout', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final player = InfoPlayer(), client = http.Client();
+    final s = makeState(player, client);
+    s.channels = await s.provider.channels();
+    await s.watch(s.channels.first);
+    await tester.pumpWidget(
+      TelevisionApp(state: s, video: const SizedBox(), tv: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Player info').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Player info'));
+    await tester.pumpAndSettle();
+    expect(find.text('1920 × 1080'), findsOneWidget);
+    expect(player.calls, ['open']);
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+    await shutdownWidget(tester, s.playback);
+    client.close();
+  });
+
   test(
     'native codec descriptions produce compact labels without exposing URL/path syntax',
     () {
@@ -316,7 +342,7 @@ void main() {
   testWidgets('create and edit curated lists without tuning a channel', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
