@@ -27,6 +27,7 @@ class BootstrapTests(unittest.TestCase):
                 path = root / f'macos/Runner/{mode}.entitlements'
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(plistlib.dumps({'com.apple.security.app-sandbox': True,
+                    'com.apple.security.files.user-selected.read-only': True,
                     'keychain-access-groups': ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']}))
             configure(root)
             configure(root)
@@ -41,6 +42,8 @@ class BootstrapTests(unittest.TestCase):
                 data = plistlib.loads((root / f'macos/Runner/{mode}.entitlements').read_bytes())
                 self.assertTrue(data['com.apple.security.app-sandbox'])
                 self.assertTrue(data['com.apple.security.network.client'])
+                self.assertTrue(data['com.apple.security.files.user-selected.read-write'])
+                self.assertNotIn('com.apple.security.files.user-selected.read-only', data)
                 self.assertNotIn('keychain-access-groups', data)
 
 

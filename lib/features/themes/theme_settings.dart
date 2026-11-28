@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,10 +8,30 @@ import 'theme_controller.dart';
 import 'theme_definition.dart';
 import 'theme_presets.dart';
 
+bool supportsThemeFileExport(TargetPlatform platform) =>
+    platform == TargetPlatform.macOS ||
+    platform == TargetPlatform.windows ||
+    platform == TargetPlatform.linux;
+TargetPlatform _themeHost() => Platform.isMacOS
+    ? TargetPlatform.macOS
+    : Platform.isWindows
+    ? TargetPlatform.windows
+    : Platform.isAndroid
+    ? TargetPlatform.android
+    : Platform.isIOS
+    ? TargetPlatform.iOS
+    : TargetPlatform.linux;
+
 class ThemeSettings extends StatelessWidget {
-  const ThemeSettings({super.key, required this.controller, required this.tv});
+  const ThemeSettings({
+    super.key,
+    required this.controller,
+    required this.tv,
+    this.platform,
+  });
   final ThemeController controller;
   final bool tv;
+  final TargetPlatform? platform;
   Future<void> _run(
     BuildContext context,
     Future<void> Function() action,
@@ -214,10 +235,11 @@ class ThemeSettings extends StatelessWidget {
                     value: 'duplicate',
                     child: Text('Duplicate theme'),
                   ),
-                const PopupMenuItem(
-                  value: 'export',
-                  child: Text('Export theme file'),
-                ),
+                if (supportsThemeFileExport(platform ?? _themeHost()))
+                  const PopupMenuItem(
+                    value: 'export',
+                    child: Text('Export theme file'),
+                  ),
                 const PopupMenuItem(
                   value: 'copy',
                   child: Text('Copy theme JSON'),

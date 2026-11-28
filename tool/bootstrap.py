@@ -65,7 +65,9 @@ def configure(root):
         path = root / f'macos/Runner/{name}.entitlements'
         data = plistlib.loads(path.read_bytes())
         data['com.apple.security.network.client'] = True
-        data['com.apple.security.files.user-selected.read-only'] = True
+        # Theme export writes only to the file selected in the native save dialog.
+        data.pop('com.apple.security.files.user-selected.read-only', None)
+        data['com.apple.security.files.user-selected.read-write'] = True
         # Vault uses the documented single-app macOS Keychain mode. Sharing
         # groups require provisioning and are unnecessary for this application.
         if data.get('keychain-access-groups') in ([], ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']):

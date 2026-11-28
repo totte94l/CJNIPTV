@@ -14,6 +14,7 @@ import 'package:cjn_iptv/features/playback/coordinator.dart';
 import 'package:cjn_iptv/features/themes/theme_controller.dart';
 import 'package:cjn_iptv/features/themes/theme_definition.dart';
 import 'package:cjn_iptv/features/themes/theme_presets.dart';
+import 'package:cjn_iptv/features/themes/theme_settings.dart';
 import 'support.dart';
 import 'shell_test.dart' show SurfaceProbe;
 
@@ -32,6 +33,49 @@ class RejectThemeSave extends MemoryStore {
 }
 
 void main() {
+  testWidgets(
+    'theme sharing exposes file export only on supported platforms and JSON copy everywhere',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = ThemeController(MemoryStore());
+      for (final platform in [
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: defaultTheme.definition.material(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ThemeSettings(
+                  controller: controller,
+                  tv: platform == TargetPlatform.android,
+                  platform: platform,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Midnight Mint theme options'));
+        await tester.pumpAndSettle();
+        expect(find.text('Copy theme JSON'), findsOneWidget);
+        expect(
+          find.text('Export theme file'),
+          platform == TargetPlatform.android ? findsNothing : findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    },
+  );
+
   test(
     'all supplied themes round-trip, meet contrast requirements and produce TV/desktop tokens',
     () {
