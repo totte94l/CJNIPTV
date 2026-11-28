@@ -5,6 +5,8 @@ Only absent platform directories are copied. Existing native work is preserved.
 """
 import pathlib
 import plistlib
+import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -15,6 +17,20 @@ SDK = '3.38.5'
 ANDROID = 'http://schemas.android.com/apk/res/android'
 ET.register_namespace('android', ANDROID)
 A = '{' + ANDROID + '}'
+
+
+def parse_flutter_version(output):
+    # A fresh SDK can print pub/tool bootstrap progress before --machine JSON,
+    # particularly when flutter.bat first builds the tool on Windows.
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r'\{', output):
+        try:
+            value, _ = decoder.raw_decode(output, match.start())
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and isinstance(value.get('frameworkVersion'), str):
+            return value
+    raise SystemExit('Flutter did not return version metadata. Run flutter --version and retry.')
 
 
 def configure(root):
@@ -61,10 +77,10 @@ def configure(root):
     for relative, changes in replacements.items():
         path = root / relative
         if path.exists():
-            text = path.read_text()
+            text = path.read_text(encoding='utf-8')
             for before, after in changes:
                 text = text.replace(before, after)
-            path.write_text(text)
+            path.write_text(text, encoding='utf-8')
     # Keep the generated bundle/executable names consistent with Xcode's scheme
     # and test host, while giving the application a friendly display name.
     info = root / 'macos/Runner/Info.plist'
@@ -76,11 +92,11 @@ def configure(root):
 
 
 def main():
-    import json
     flutter = shutil.which('flutter')
     if flutter is None:
         raise SystemExit(f'Flutter {SDK} is required on PATH; native generation is blocked.')
-    version = json.loads(subprocess.check_output([flutter, '--version', '--machine'], text=True))
+    version = parse_flutter_version(subprocess.check_output(
+        [flutter, '--version', '--machine'], text=True, encoding='utf-8', errors='replace'))
     if version['frameworkVersion'] != SDK:
         raise SystemExit(f'Use Flutter {SDK}; found {version["frameworkVersion"]}')
     if any(not (ROOT / platform).exists() for platform in ['android', 'windows', 'macos']):

@@ -4,10 +4,16 @@ import plistlib
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-from bootstrap import configure, A
+from bootstrap import configure, parse_flutter_version, A
 
 
 class BootstrapTests(unittest.TestCase):
+    def test_version_metadata_survives_first_run_windows_bootstrap_output(self):
+        output = 'Resolving dependencies...\r\nDownloading packages...\r\n{not-json}\r\n{"frameworkVersion":"3.38.5","engineRevision":"1527ae0ec5"}\r\n'
+        self.assertEqual(parse_flutter_version(output)['frameworkVersion'], '3.38.5')
+        with self.assertRaises(SystemExit):
+            parse_flutter_version('No SDK metadata. {"unrelated": "3.38.5"}')
+
     def test_configuration_is_idempotent_and_preserves_native_entries(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
