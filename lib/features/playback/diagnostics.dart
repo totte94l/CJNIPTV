@@ -2,6 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'coordinator.dart';
 
+// mpv can return a codec description. Keep a short token, never URL/path syntax.
+String? codecLabel(String? value) {
+  if (value == null || !RegExp(r'^[A-Za-z0-9_. ()/-]{1,128}$').hasMatch(value))
+    return null;
+  return RegExp(
+    r'^([A-Za-z0-9_.-]{1,32})(?:$|[ (])',
+  ).firstMatch(value)?.group(1);
+}
+
 class PlaybackDiagnostics {
   const PlaybackDiagnostics({
     this.width,
@@ -128,7 +137,7 @@ class _PlayerInfoDialogState extends State<PlayerInfoDialog> {
               ),
             const SizedBox(height: 12),
             const Text(
-              'Live readings update every two seconds. Bitrates are decoder estimates when available. Missing values are not reported by this stream or player.',
+              'Live readings update every two seconds. Bitrates are reported estimates or stream metadata, not network throughput. Missing values are not reported by this stream or player.',
               style: TextStyle(fontSize: 12, color: Colors.white60),
             ),
           ],

@@ -2,6 +2,8 @@
 
 **Automated native checks pass on Android TV and macOS; Windows is blocked by its runner's missing audio device.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. Complete this checklist before stating the entire playback contract is satisfied.
 
+Version 0.1.2 adds real decoder information-panel checks, desktop double-click return-to-layout, and actual scrollbar-thumb dragging through a 10,000-channel catalogue while native media plays. Record the result separately from the corresponding fake-player widget cases. The pixel checks below remain cold-launch checks of the production entrypoint.
+
 Version 0.1.1 additionally verifies the actual production desktop entrypoint on a cold launch. The previous 0.1.0 component tests missed an initial-volume/first-frame deadlock. [Run 46167735950](https://github.com/totte94l/CJNIPTV/actions/runs/46167735950) launches the final extracted Mac package and copied Windows runner directly, verifies initialized volume and populated demo channels, and captures a non-black rendered first screen. Both passed. This is separate from decoded media and acoustic/surface continuity checks below.
 
 On a disposable demo profile, reproduce with:
@@ -11,7 +13,7 @@ python3 tool/smoke_desktop_app.py macos cjn-macos-debug.tar.gz --output /tmp/cjn
 python tool/smoke_desktop_app.py windows C:/path/to/Debug/cjn_iptv.exe --output C:/Temp/cjn-startup-proof
 ```
 
-Only run the matching host command. The debug-only opt-in probe captures the app's own canvas, not the desktop; normal launches and all release builds capture nothing. Account/source/favorite/mapping data cause the capture to be refused. The helper terminates only its launched test process and preserves saved settings.
+Only run the matching host command. The debug-only opt-in probe captures the app's own canvas, not the desktop; normal launches and all release builds capture nothing. Account/source/favorite/mapping/channel-list data cause the capture to be refused. The helper terminates only its launched test process and preserves saved settings.
 
 Use a **disposable test installation/device/profile**, without real provider data. Flutter 3.38.5's `flutter test` uninstalls Android integration apps and clears their data on teardown. The dedicated restart helper preserves its Android installation using `--keep-app-running` plus `adb shell am force-stop`; it never uses uninstall/clear-data between its phases.
 
@@ -51,7 +53,7 @@ Launch the same source in the app. Record OS/device/GPU, SDK/resolved package lo
 
 - Video moves and the tone is audible before, during and after browsing Channels, Favorites, Search and Guide.
 - Arrow/Tab focus, hover, scroll, category changes, search input and future/current guide details do not tune or interrupt audio/video. Explicit channel-row Select tunes exactly once.
-- Full-screen → overlay → split → mini → full-screen and window resizing preserve the same session and do not black out the surface. Repeat mute/volume settings through each transition.
+- Double-click into/out of full-screen, open/close Player info, create/reorder/select curated lists, drag the channel scrollbar from top to bottom with a large catalogue, then test full-screen → overlay → split → mini → full-screen and window resizing preserve the same session and do not black out the surface. Repeat mute/volume settings through each transition.
 - TV remote-only navigation reaches all controls, Back dismisses dialogs/overlays predictably, and focus/scroll restore to the prior browsing position. On desktop test mouse, keyboard, narrow/maximized windows and scaled text.
 - For a LAN stream, remove connectivity, observe bounded recovery of the same channel, restore connectivity, then test explicit Retry and Stop during reconnect. No different channel may appear.
 - Keychain/Keystore/Windows secure storage writes, reloads and deletes an obviously synthetic account/source across a process restart. Inspect ordinary cache files and application/native logs for secret leakage. Re-test with redirects and failed native opens using synthetic credentials only.

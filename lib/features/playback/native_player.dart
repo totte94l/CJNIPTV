@@ -81,28 +81,41 @@ class NativePlayer implements PlayerPort, PlayerDiagnosticsPort {
       property('demuxer-cache-duration'),
       property('hwdec-current'),
     ]);
-    double? number(String? value) {
+    double? number(String? value, {bool allowZero = false}) {
       final n = double.tryParse(value ?? '');
-      return n != null && n.isFinite && n > 0 ? n : null;
+      return n != null && n.isFinite && (n > 0 || allowZero && n == 0)
+          ? n
+          : null;
     }
 
-    String? label(String? value) =>
-        value != null && RegExp(r'^[A-Za-z0-9_. -]{1,64}$').hasMatch(value)
-        ? value
-        : null;
     final state = player.state;
+    final videos = state.tracks.video
+        .where((t) => t.id != 'auto' && t.id != 'no')
+        .toList();
+    final audios = state.tracks.audio
+        .where((t) => t.id != 'auto' && t.id != 'no')
+        .toList();
+    final video =
+        videos.where((t) => t.id == state.track.video.id).firstOrNull ??
+        (videos.length == 1 ? videos.single : null);
+    final audio =
+        audios.where((t) => t.id == state.track.audio.id).firstOrNull ??
+        (audios.length == 1 ? audios.single : null);
     return PlaybackDiagnostics(
       width: state.videoParams.w ?? state.width,
       height: state.videoParams.h ?? state.height,
       sampleRate: state.audioParams.sampleRate,
       audioChannels: state.audioParams.channelCount,
-      fps: number(values[2]),
-      videoBitrate: number(values[3]),
-      audioBitrate: number(values[4]) ?? state.audioBitrate,
-      bufferSeconds: number(values[5]),
-      videoCodec: label(values[0]),
-      audioCodec: label(values[1]),
-      hardwareDecoder: label(values[6]),
+      fps: number(values[2]) ?? number('${video?.fps}'),
+      videoBitrate: number(values[3]) ?? number('${video?.bitrate}'),
+      audioBitrate:
+          number(values[4]) ??
+          number('${state.audioBitrate}') ??
+          number('${audio?.bitrate}'),
+      bufferSeconds: number(values[5], allowZero: true),
+      videoCodec: codecLabel(video?.codec) ?? codecLabel(values[0]),
+      audioCodec: codecLabel(audio?.codec) ?? codecLabel(values[1]),
+      hardwareDecoder: codecLabel(values[6]),
     );
   }
 

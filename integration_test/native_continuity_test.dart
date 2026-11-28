@@ -195,6 +195,9 @@ void main() {
       expect(info.height, 720);
       expect(info.audioChannels, greaterThan(0));
       expect(info.sampleRate, greaterThan(0));
+      expect(info.videoCodec, 'h264');
+      expect(info.audioCodec, 'aac');
+      expect(info.fps, greaterThan(0));
       expect(info.fields.values.any((value) => value.contains('://')), isFalse);
       await tester.tap(find.byTooltip('Player info'));
       await tester.pump();

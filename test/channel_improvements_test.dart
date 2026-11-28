@@ -53,6 +53,25 @@ AppState makeState(
 
 void main() {
   test(
+    'native codec descriptions produce compact labels without exposing URL/path syntax',
+    () {
+      expect(
+        codecLabel('h264 (H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10)'),
+        'h264',
+      );
+      expect(codecLabel('aac (AAC (Advanced Audio Coding))'), 'aac');
+      for (final unsafe in [
+        'https://example.invalid/private',
+        '/private/file',
+        'C:\\private',
+        'token?value=secret',
+      ]) {
+        expect(codecLabel(unsafe), isNull);
+      }
+    },
+  );
+
+  test(
     'guide publishes partial results, prioritizes visible channels and distinguishes empty/failure',
     () async {
       final client = http.Client(),
