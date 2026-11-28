@@ -781,9 +781,15 @@ class _LiveShellState extends State<LiveShell> {
             ),
           if (!mini && p.channel != null)
             IconButton(
-              tooltip: 'Favorite playing channel',
+              tooltip: s.store.favorites.contains(p.channel!.id)
+                  ? 'Remove playing channel from favorites'
+                  : 'Favorite playing channel',
               onPressed: () => run(() => s.favorite(p.channel!)),
-              icon: const Icon(Icons.star_border),
+              icon: Icon(
+                s.store.favorites.contains(p.channel!.id)
+                    ? Icons.star
+                    : Icons.star_border,
+              ),
             ),
           IconButton(
             tooltip: 'Stop',
