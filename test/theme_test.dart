@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,12 @@ import 'package:cjn_iptv/features/themes/theme_definition.dart';
 import 'package:cjn_iptv/features/themes/theme_presets.dart';
 import 'support.dart';
 import 'shell_test.dart' show SurfaceProbe;
+
+class GatedThemeStore extends MemoryStore {
+  Completer<void>? gate;
+  @override
+  Future<void> save() => gate?.future ?? Future.value();
+}
 
 class RejectThemeSave extends MemoryStore {
   bool reject = false;
@@ -185,8 +192,9 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final player = FakePlayer(), client = http.Client();
+        final store = GatedThemeStore();
         final s = AppState(
-          store: MemoryStore(),
+          store: store,
           vault: MemoryVault(),
           http: BoundedHttp(client),
           playback: PlaybackCoordinator(player),
@@ -205,9 +213,20 @@ void main() {
         await tester.ensureVisible(tile);
         await tester.pumpAndSettle();
         if (tv) {
-          Focus.of(tester.element(find.text('Ocean'))).requestFocus();
+          final rowFocus = Focus.of(tester.element(find.text('Ocean')));
+          rowFocus.requestFocus();
           await tester.pumpAndSettle();
+          final saving = store.gate = Completer<void>();
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(s.themes.busy, isTrue);
+          expect(
+            rowFocus.hasFocus,
+            isTrue,
+            reason: 'A slow disk write must not unfocus the selected TV row.',
+          );
+          saving.complete();
+          store.gate = null;
         } else {
           await tester.tap(tile);
         }

@@ -16,6 +16,8 @@ class ThemeSettings extends StatelessWidget {
     Future<void> Function() action,
   ) async {
     try {
+      if (controller.busy)
+        throw const AppFailure('A theme is being saved. Please try again.');
       await action();
     } catch (error) {
       if (context.mounted)
@@ -138,16 +140,16 @@ class ThemeSettings extends StatelessWidget {
           runSpacing: 8,
           children: [
             FilledButton.icon(
-              onPressed: controller.busy ? null : () => _edit(context),
+              onPressed: () => _run(context, () => _edit(context)),
               icon: const Icon(Icons.palette_outlined),
               label: const Text('Create theme'),
             ),
             OutlinedButton(
-              onPressed: controller.busy ? null : () => _import(context),
+              onPressed: () => _import(context),
               child: const Text('Import theme file'),
             ),
             TextButton(
-              onPressed: controller.busy ? null : () => _paste(context),
+              onPressed: () => _run(context, () => _paste(context)),
               child: const Text('Paste theme'),
             ),
           ],
@@ -176,7 +178,8 @@ class ThemeSettings extends StatelessWidget {
       child: ListTile(
         key: ValueKey('theme-$id'),
         selected: controller.selected == id,
-        enabled: !controller.busy,
+        // Guard repeat actions without disabling the focused row during disk I/O.
+        enabled: true,
         onTap: () => _run(context, () => controller.select(id)),
         leading: ThemeSwatch(definition: definition),
         title: Text(
@@ -200,7 +203,7 @@ class ThemeSettings extends StatelessWidget {
               ),
             PopupMenuButton<String>(
               tooltip: '${definition.name} theme options',
-              enabled: !controller.busy,
+              enabled: true,
               itemBuilder: (_) => [
                 PopupMenuItem(
                   value: 'edit',
@@ -226,6 +229,10 @@ class ThemeSettings extends StatelessWidget {
                   ),
               ],
               onSelected: (action) async {
+                if (controller.busy) {
+                  await _run(context, () async {});
+                  return;
+                }
                 if (action == 'edit') {
                   if (custom) {
                     await _edit(context, id: id);
