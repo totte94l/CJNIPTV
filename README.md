@@ -10,7 +10,7 @@ The code lives on [`codex/iptv-live-slice`](https://github.com/totte94l/CJNIPTV/
 
 **Themes:** Midnight Mint, Ocean, Ember, Amethyst, Paper and High Contrast, plus a custom editor with isolated preview, persistent selection and portable import/export. Open **Settings → Appearance**. The validated theme framework and example JSON are documented in [THEMES.md](docs/THEMES.md).
 
-**Verification:** New interaction/search checks are described in [VERIFICATION.md](docs/VERIFICATION.md); the download table currently references the previous verified build until the 0.1.5 platform run finishes. Current platform results, including new personalization checks, are recorded in [VERIFICATION.md](docs/VERIFICATION.md). Native playback checks are separate from mocked ownership/focus tests. Windows native audio requires an audio-enabled host; the hosted runner has no sound device and its failing native checks remain visible. Physical audible/surface continuity and input/scaling checks remain open. See [0.1.4 CI evidence](https://github.com/totte94l/CJNIPTV/actions/runs/46248007383), [draft PR #1](https://github.com/totte94l/CJNIPTV/pull/1) and the [native checklist](docs/NATIVE_VERIFICATION.md).
+**Verification: 63 app tests, 7 Python checks, formatting and analysis passed locally and in CI.** All three debug builds, mock flows and credential restarts passed. Android TV and Mac passed native MP4/live-HLS checks, including hiding/revealing controls during playback. Both exact desktop packages passed direct cold launch; their captured screens were inspected. Windows native audio remains blocked by the hosted runner's missing sound device, keeping the overall workflow red. Physical audible/surface continuity and input/scaling remain separate gates. See [0.1.5 CI evidence](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324), [VERIFICATION.md](docs/VERIFICATION.md) and the [native checklist](docs/NATIVE_VERIFICATION.md).
 
 ## Toolchain and setup
 
@@ -77,19 +77,19 @@ flutter build macos --debug
 
 Android output is `build/app/outputs/flutter-apk/app-debug.apk`; Windows output is `build/windows/x64/runner/Debug/` (keep the whole directory); macOS output is `build/macos/Build/Products/Debug/cjn_iptv.app`. Release signing/notarization and installers are separate work. Android CI needs `/dev/kvm` access for the API 36 TV emulator; the workflow checks this explicitly.
 
-CI restores `lib/main.dart` after integration tests before uploading debug artifacts. Desktop downloads additionally require the packaged-app launch/pixel check to pass. Use the 0.1.4 artifacts below: some earlier runs uploaded test entrypoints, and the initial restored main entrypoint had a cold-start deadlock. A debug artifact can be available while an independent native playback check is failing; inspect the checks before treating a target as fully verified.
+CI restores `lib/main.dart` after integration tests before uploading debug artifacts. Desktop downloads additionally require the packaged-app launch/pixel check to pass. Use the 0.1.5 artifacts below: some earlier runs uploaded test entrypoints, and the initial restored main entrypoint had a cold-start deadlock. A debug artifact can be available while an independent native playback check is failing; inspect the checks before treating a target as fully verified.
 
 The macOS artifact contains `cjn-macos-debug.tar.gz`; extract with `tar -xzf cjn-macos-debug.tar.gz` to preserve executable modes and framework symlinks. Windows artifacts contain only the final runner directory. Android uses debug-key signing, Windows is unsigned, and macOS is ad-hoc signed; these are development outputs. Rebuilding an ad-hoc macOS app can trigger OS Keychain authorization; the restart check intentionally relaunches an unchanged binary.
 
-Verified 0.1.4+7 application source `fb0c010066107120781c7ecfa7aedefaacaa90f1` produced these replacements. Quit the old application completely before replacing its `.app`/runner folder. No settings reset or credential deletion is needed. GitHub Actions retention applies.
+Verified 0.1.5+8 application source `a1870e2da44ddc11eef7a336b3cbd23bba24df34` produced these replacements. Quit the old application completely before replacing its `.app`/runner folder. No settings reset or credential deletion is needed. GitHub Actions retention applies.
 
 | Target | Download | Observed verification |
 | --- | --- | --- |
-| Android TV | [0.1.4 build-7 debug APK](https://github.com/totte94l/CJNIPTV/actions/runs/46248007383/artifacts/15304493566) | Debug build/TV manifest, emulator mock flow, real credential restart and native MP4/live-HLS across all 21 theme/presentation combinations passed |
-| Windows | [0.1.4 build-7 debug runner folder](https://github.com/totte94l/CJNIPTV/actions/runs/46248007383/artifacts/15304414660) | Debug build, mock flow, credential restart and packaged-app startup passed; native audio requires an audio-enabled host |
-| macOS | [0.1.4 build-7 debug app archive](https://github.com/totte94l/CJNIPTV/actions/runs/46248007383/artifacts/15305295330) | Debug build/mock flow, credential restart, native MP4/live-HLS including list edits/resizing and extracted-package cold launch passed |
+| Android TV | [0.1.5 build-8 debug APK](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15306296775) | Debug build/TV manifest, emulator mock flow, real credential restart and native MP4/live-HLS across all 21 theme/presentation combinations passed |
+| Windows | [0.1.5 build-8 debug runner folder](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15306550320) | Debug build, mock flow, credential restart and packaged-app startup passed; native audio requires an audio-enabled host |
+| macOS | [0.1.5 build-8 debug app archive](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15306560720) | Debug build/mock flow, credential restart, native MP4/live-HLS including controls timeout/reveal, list edits/resizing and extracted-package cold launch passed |
 
-[Mac startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46248007383/artifacts/15304019608) and [Windows startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46248007383/artifacts/15305146964) contain the actual rendered demo screen and safe readiness metadata; both were visually inspected. These captures verify application startup, independently of native media decoding.
+[Mac startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15306570804) and [Windows startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15305529457) contain the actual rendered demo screen and safe readiness metadata; both were visually inspected. These captures verify application startup, independently of native media decoding.
 
 ## Container SDK alternative
 
