@@ -12,7 +12,7 @@ The code lives on [`codex/iptv-live-slice`](https://github.com/totte94l/CJNIPTV/
 
 **Themes:** Midnight Mint, Ocean, Ember, Amethyst, Paper and High Contrast, plus a custom editor with isolated preview, persistent selection and portable import/export. Open **Settings → Appearance**. The validated theme framework and example JSON are documented in [THEMES.md](docs/THEMES.md).
 
-**Verification:** See [VERIFICATION.md](docs/VERIFICATION.md) for the new packaging/remote regressions and platform results. Previous Windows Debug downloads have been withdrawn: their startup checks ran on a developer machine with Visual Studio runtimes installed, which masked the reported `MSVCP140D.dll` failure. Replacement 0.1.6 downloads are pending verification. Native Windows audio testing remains separately blocked by the hosted runner's missing sound device.
+**Verification:** Version 0.1.6 passed all 66 Dart tests and 19 tool tests, Android TV emulator remote/native checks, and Windows Release dependency/loader/startup checks. See [VERIFICATION.md](docs/VERIFICATION.md) for exact evidence and downloads below. Previous Windows Debug downloads are withdrawn: developer-host startup masked the reported `MSVCP140D.dll` failure. Native Windows audio testing remains separately blocked by the hosted runner's missing sound device. Physical Xiaomi input still needs retesting.
 
 ## Toolchain and setup
 
@@ -83,15 +83,17 @@ CI restores `lib/main.dart` after integration tests, builds Windows downloads in
 
 The macOS artifact contains `cjn-macos-debug.tar.gz`; extract with `tar -xzf cjn-macos-debug.tar.gz` to preserve executable modes and framework symlinks. Windows artifacts contain the entire portable Release runner directory, including the compiler-provided Microsoft C++ runtime DLLs, `data`, `WINDOWS-README.txt` and `WINDOWS-PACKAGE.json`. Extract everything together and run `cjn_iptv.exe`; no Flutter/Visual Studio installation is required. Never distribute the Windows Debug directory. See [WINDOWS_PACKAGING.md](docs/WINDOWS_PACKAGING.md). Android uses debug-key signing, Windows is unsigned, and macOS is ad-hoc signed; these are development outputs. Rebuilding an ad-hoc macOS app can trigger OS Keychain authorization; the restart check intentionally relaunches an unchanged binary.
 
-Verified 0.1.5+8 application source `a1870e2da44ddc11eef7a336b3cbd23bba24df34` produced these replacements. Quit the old application completely before replacing its `.app`/runner folder. No settings reset or credential deletion is needed. GitHub Actions retention applies.
+Android CI has no persistent signing secret; debug certificates can differ between runners. Android may therefore reject an in-place update from another CI build. A stable signing key is required for reliable updates preserving the existing installation. Keep the installed app/data if an update is rejected; uninstalling would remove its saved data. No production signing key has been supplied.
+
+Verified **0.1.6+9** application source `015c6888e639923678e4a56938dc819da9551a3e` produced these packages in [run 46280256151](https://github.com/totte94l/CJNIPTV/actions/runs/46280256151). Quit the old desktop application completely before replacing it; extract Windows into a new folder and keep every DLL and `data` together. Desktop replacement needs no settings reset or credential deletion. Android update signing is described above. GitHub Actions retention applies.
 
 | Target | Download | Observed verification |
 | --- | --- | --- |
-| Android TV | [0.1.5 build-8 debug APK](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15306296775) | Debug build/TV manifest, emulator mock flow, real credential restart and native MP4/live-HLS across all 21 theme/presentation combinations passed |
-| Windows | Replacement Release package pending verification | Old Debug download withdrawn because it requires non-redistributable developer runtimes |
-| macOS | [0.1.5 build-8 debug app archive](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15306560720) | Debug build/mock flow, credential restart, native MP4/live-HLS including controls timeout/reveal, list edits/resizing and extracted-package cold launch passed |
+| Android TV | [0.1.6 build-9 debug APK](https://github.com/totte94l/CJNIPTV/actions/runs/46280256151/artifacts/15317952366) | TV manifest, three pointer-free remote cases in API 36 TV engine, mock flow, credential restart and separate native MP4/live-HLS across all 21 theme/presentation combinations passed; physical Xiaomi unverified |
+| Windows | [0.1.6 build-9 Release x64 folder](https://github.com/totte94l/CJNIPTV/actions/runs/46280256151/artifacts/15318111825) | Release build, all 20 native-file dependency audits, eight bundled retail runtimes, actual app-local runtime loading and direct cold launch passed; native audio tests still fail on the soundless CI host |
+| macOS | [0.1.6 build-9 debug app archive](https://github.com/totte94l/CJNIPTV/actions/runs/46280256151/artifacts/15317878060) | Debug build/mock flow, credential restart, native MP4/live-HLS, all themes/presentations, list edits/resizing and extracted-package cold launch passed |
 
-[Mac startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15306570804) and [Windows startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324/artifacts/15305529457) contain the actual rendered demo screen and safe readiness metadata; both were visually inspected. These captures verify application startup, independently of native media decoding.
+[Mac startup capture](https://github.com/totte94l/CJNIPTV/actions/runs/46280256151/artifacts/15317619050) and [Windows startup capture/dependency manifest](https://github.com/totte94l/CJNIPTV/actions/runs/46280256151/artifacts/15317947208) contain the actual rendered demo screen and safe readiness metadata; both were visually inspected. Windows additionally records the audited native dependency graph/hashes and confirmed app-local runtime basenames. These captures verify application startup, independently of native media decoding.
 
 ## Container SDK alternative
 
