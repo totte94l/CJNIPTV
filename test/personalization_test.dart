@@ -259,6 +259,55 @@ void main() {
   );
 
   test(
+    'partial guide progress reaches disk before the remaining catalogue finishes',
+    () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'cjn-guide-checkpoint-',
+      );
+      final file = File('${dir.path}/state.json'),
+          provider = QueuedGuide(),
+          client = http.Client(),
+          player = FakePlayer();
+      final state = AppState(
+        store: LocalStore(file),
+        vault: MemoryVault(),
+        http: BoundedHttp(client),
+        playback: PlaybackCoordinator(player),
+        provider: provider,
+        guideCheckpointDelay: const Duration(milliseconds: 10),
+      );
+      await state.refresh();
+      final first = state.channels.first;
+      provider.pending.first.complete(await MockProvider().guide(first));
+      // Wait for a real atomic disk checkpoint while other requests remain blocked.
+      LocalStore? saved;
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final candidate = LocalStore(file);
+        await candidate.load();
+        if (candidate.data['epg-meta:${first.id}'] != null) {
+          saved = candidate;
+          break;
+        }
+      }
+      expect(saved, isNotNull);
+      expect(saved!.data['epg:${first.id}'], isNotEmpty);
+      expect(state.guideCompleted, 1);
+      expect(state.guideTotal, greaterThan(1));
+      expect(provider.pending.where((p) => !p.isCompleted), hasLength(4));
+      expect(player.calls, isEmpty);
+      state.dispose();
+      for (final pending in provider.pending) {
+        if (!pending.isCompleted) pending.complete([]);
+      }
+      await state.playback.shutdown();
+      client.close();
+      await dir.delete(recursive: true);
+    },
+  );
+
+  test(
     'membership update is atomic on persistence failure and preserves other channels/order',
     () async {
       final store = RejectListStore(),

@@ -106,10 +106,10 @@ Future<ApplicationSession> _createSession(GlobalKey boundary) async {
       }
     },
     dispose: () async {
+      state.dispose();
       try {
         await state.flushPreferences();
       } catch (_) {}
-      state.dispose();
       client.close();
       await coordinator.shutdown();
     },

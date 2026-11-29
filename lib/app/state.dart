@@ -21,6 +21,7 @@ class AppState extends ChangeNotifier {
     required this.playback,
     required this.provider,
     DateTime Function()? clock,
+    this.guideCheckpointDelay = const Duration(seconds: 15),
   }) : clock = clock ?? DateTime.now,
        themes = ThemeController(store);
   final LocalStore store;
@@ -29,6 +30,9 @@ class AppState extends ChangeNotifier {
   final BoundedHttp http;
   final PlaybackCoordinator playback;
   final DateTime Function() clock;
+  final Duration guideCheckpointDelay;
+  Timer? _guideSaveTimer;
+  bool _guideDirty = false;
   ChannelProvider provider;
   List<Channel> channels = [];
   final Map<String, List<Program>> providerGuide = {};
@@ -142,12 +146,16 @@ class AppState extends ChangeNotifier {
 
   Future<void> flushPreferences() async {
     _viewTimer?.cancel();
-    if (!_viewDirty) return;
+    _guideSaveTimer?.cancel();
+    _guideSaveTimer = null;
+    if (!_viewDirty && !_guideDirty) return;
     _viewDirty = false;
+    _guideDirty = false;
     try {
       await store.save();
     } catch (_) {
       _viewDirty = true;
+      _guideDirty = true;
       rethrow;
     }
   }
@@ -347,10 +355,24 @@ class AppState extends ChangeNotifier {
     await _fetchGuide(c, provider, epoch);
     if (epoch == _epoch) {
       if (wasQueued) guideCompleted++;
-      await store.save();
+      await flushPreferences();
       _invalidateSearch();
       _notify();
     }
+  }
+
+  void _scheduleGuideSave() {
+    _guideDirty = true;
+    // Checkpoint partial progress even when a huge catalogue takes many minutes.
+    // One bounded timer batches writes, and navigation/shutdown can flush sooner.
+    _guideSaveTimer ??= Timer(guideCheckpointDelay, () async {
+      try {
+        await flushPreferences();
+      } catch (_) {
+        message = 'Guide cache could not be saved. Check disk space and retry.';
+        _notify();
+      }
+    });
   }
 
   Future<void> _fetchGuide(
@@ -382,6 +404,7 @@ class AppState extends ChangeNotifier {
         };
       }
     }
+    if (epoch == _epoch && _alive) _scheduleGuideSave();
   }
 
   final Map<String, GuideData> external = {};
@@ -553,7 +576,7 @@ class AppState extends ChangeNotifier {
     );
     if (epoch == _epoch && _alive) {
       try {
-        await store.save();
+        await flushPreferences();
       } catch (_) {
         message = 'Guide cache could not be saved. Check disk space and retry.';
       }
@@ -735,6 +758,9 @@ class AppState extends ChangeNotifier {
     );
     _viewTimer?.cancel();
     _viewDirty = false;
+    _guideSaveTimer?.cancel();
+    _guideSaveTimer = null;
+    _guideDirty = false;
     category = 'All';
     selectedList = null;
     _restoreView();
@@ -927,6 +953,7 @@ class AppState extends ChangeNotifier {
     for (final request in _sourceRequests.values) {
       request.cancel();
     }
+    _guideSaveTimer?.cancel();
     _alive = false;
     themes.dispose();
     ++_epoch;
