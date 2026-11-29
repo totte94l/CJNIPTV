@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart' show ValueKey;
 import 'package:cjn_iptv/app/state.dart';
 import 'package:cjn_iptv/core/storage.dart';
 import 'package:cjn_iptv/features/playback/coordinator.dart';
@@ -73,4 +74,9 @@ class MemoryStore extends LocalStore {
   Future<void> load() async {}
   @override
   Future<void> save() async {}
+}
+
+Future<void> revealPlayer(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('player-surface')));
+  await tester.pump(const Duration(milliseconds: 350));
 }

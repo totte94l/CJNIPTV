@@ -1,5 +1,9 @@
 # Verification record — 2026-11-29
 
+## 0.1.5 player activity and search refresh
+
+Local formatting/analyzer, 63 Dart unit/widget cases and 7 Python checks cover this change. New regressions exercise hover across video/toolbar boundaries, channel-label visibility, three-second idle/reset behavior on desktop and remote layouts, consumed slider keys, held/cancelled gestures, focus preservation outside the player and one video lifetime. Search cases block workers during provider guide batches and mapping invalidations to prove retained matches/no spinner, bounded/coalesced concurrency, query-race rejection, failure retention and newly arriving programme matches. Native tests additionally wait through the real idle timeout and restore controls with a key while checking stream/session/decoded audio/video continuity. Platform results and updated packages are pending for this source; the historical builds below do not include these changes.
+
 ## 0.1.4 personalized browsing and typography
 
 [Run 46248007383](https://github.com/totte94l/CJNIPTV/actions/runs/46248007383) tests application source **`fb0c010066107120781c7ecfa7aedefaacaa90f1`**, version **0.1.4+7**. Documentation-only commits after this source do not change its binaries.

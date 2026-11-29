@@ -430,6 +430,7 @@ void main() {
         TelevisionApp(state: state, video: const SurfaceProbe()),
       );
       await tester.pumpAndSettle();
+      await revealPlayer(tester);
       await tester.tap(find.byTooltip('Add playing channel to lists'));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(CheckboxListTile));

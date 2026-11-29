@@ -22,6 +22,7 @@ class AppState extends ChangeNotifier {
     required this.provider,
     DateTime Function()? clock,
     this.guideCheckpointDelay = const Duration(seconds: 15),
+    this.searchIndexBuilder = buildSearchIndexAsync,
   }) : clock = clock ?? DateTime.now,
        themes = ThemeController(store);
   final LocalStore store;
@@ -31,6 +32,7 @@ class AppState extends ChangeNotifier {
   final PlaybackCoordinator playback;
   final DateTime Function() clock;
   final Duration guideCheckpointDelay;
+  final Future<List<SearchRow>> Function(SearchSnapshot) searchIndexBuilder;
   Timer? _guideSaveTimer;
   bool _guideDirty = false;
   ChannelProvider provider;
@@ -335,7 +337,6 @@ class AppState extends ChangeNotifier {
   void _publishGuide() {
     _guideUpdates ??= Timer(const Duration(milliseconds: 200), () {
       _guideUpdates = null;
-      _searchIndex = null;
       if (query.trim().isNotEmpty) {
         _guideSearch ??= Timer(const Duration(seconds: 2), () {
           _guideSearch = null;
@@ -417,7 +418,9 @@ class AppState extends ChangeNotifier {
   int _epoch = 0;
   Timer? _timer;
   Timer? _searchTimer;
-  int _searchGeneration = 0;
+  int _searchGeneration = 0, _searchRevision = 0;
+  bool _searchRunning = false, _searchDirty = false;
+  bool get refreshingSearch => _searchRunning;
   List<SearchRow>? _searchIndex;
   Set<String>? _searchMatches;
   bool searching = false;
@@ -592,25 +595,46 @@ class AppState extends ChangeNotifier {
   }
 
   void search(String value) {
+    final changed = value.trim().toLowerCase() != query.trim().toLowerCase();
     query = value;
     _searchTimer?.cancel();
-    final generation = ++_searchGeneration;
-    _searchMatches = null;
-    searching = value.trim().isNotEmpty;
-    if (searching) {
-      _searchTimer = Timer(const Duration(milliseconds: 180), () {
-        unawaited(_performSearch(value, generation));
-      });
-    }
+    _searchTimer = null;
+    ++_searchGeneration;
+    if (changed) _searchMatches = null;
+    searching = value.trim().isNotEmpty && _searchMatches == null;
+    if (value.trim().isNotEmpty)
+      _queueSearch(const Duration(milliseconds: 180));
     _notify();
   }
 
+  void _queueSearch([Duration delay = Duration.zero]) {
+    if (!_alive || query.trim().isEmpty || _searchTimer != null) return;
+    _searchTimer = Timer(delay, () {
+      _searchTimer = null;
+      if (_searchRunning) {
+        _searchDirty = true;
+        return;
+      }
+      unawaited(_performSearch(query, _searchGeneration));
+    });
+  }
+
   void _invalidateSearch() {
+    ++_searchRevision;
     _searchIndex = null;
-    if (query.trim().isNotEmpty) search(query);
+    // Metadata refreshes keep the same query's published matches and list
+    // mounted. Coalesce changes during a worker into one subsequent refresh.
+    if (_searchRunning) {
+      _searchDirty = true;
+    } else {
+      _queueSearch();
+    }
   }
 
   Future<void> _performSearch(String value, int generation) async {
+    _searchRunning = true;
+    _searchDirty = false;
+    final revision = _searchRevision;
     try {
       final snapshot = (
         channels: List<Channel>.of(channels),
@@ -624,19 +648,29 @@ class AppState extends ChangeNotifier {
         mappings: mappings,
         now: clock().toUtc(),
       );
-      final index = _searchIndex ?? await buildSearchIndexAsync(snapshot);
+      final index = _searchIndex ?? await searchIndexBuilder(snapshot);
       if (!_alive || generation != _searchGeneration) return;
-      _searchIndex = index;
+      if (revision == _searchRevision) _searchIndex = index;
       final matches = await findMatchesAsync(index, value);
       if (!_alive || generation != _searchGeneration) return;
       _searchMatches = matches.toSet();
     } catch (_) {
       if (!_alive || generation != _searchGeneration) return;
-      message = 'Search could not complete. Try again.';
-      _searchMatches = {};
+      message = _searchMatches == null
+          ? 'Search could not complete. Try again.'
+          : 'Search update failed. Previous results remain available.';
+      _searchMatches ??= {};
+    } finally {
+      _searchRunning = false;
+      if (_alive) {
+        if (generation == _searchGeneration) searching = false;
+        if (_searchDirty ||
+            revision != _searchRevision ||
+            generation != _searchGeneration)
+          _queueSearch();
+        _notify();
+      }
     }
-    searching = false;
-    _notify();
   }
 
   void filter(String value) {

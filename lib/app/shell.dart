@@ -14,6 +14,7 @@ import '../features/themes/theme_presets.dart';
 import '../features/themes/theme_settings.dart';
 import '../features/epg/xmltv.dart';
 import '../features/playback/coordinator.dart';
+import '../features/playback/player_chrome.dart';
 import 'state.dart';
 
 class TelevisionApp extends StatelessWidget {
@@ -66,7 +67,6 @@ class _LiveShellState extends State<LiveShell> {
   final focusedChannel = <String, String>{};
   final guideOffset = ValueNotifier<double>(0);
   bool _atTvRoot = false;
-  bool fullControlsVisible = true;
   @override
   void dispose() {
     search.dispose();
@@ -84,7 +84,6 @@ class _LiveShellState extends State<LiveShell> {
       _beforeFull = p.presentation;
       p.present(Presentation.full);
     }
-    setState(() => fullControlsVisible = true);
   }
 
   void dismiss() {
@@ -199,78 +198,103 @@ class _LiveShellState extends State<LiveShell> {
                       // This stays the first child, at one stable tree location in every layout.
                       Positioned.fromRect(
                         rect: videoRect,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            full || overlay ? 0 : palette.cornerRadius + 6,
+                        child: PlayerChrome(
+                          enabled: !overlay || full,
+                          fullScreen: full,
+                          tv: widget.tv,
+                          controls: (hide, firstControl) =>
+                              _controls(hide, firstControl),
+                          header: Row(
+                            children: [
+                              if (p.channel != null) _LiveBadge(phase: p.phase),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  p.channel?.name ?? 'CJN / LIVE',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                    backgroundColor: Colors.black87,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          child: GestureDetector(
-                            key: const ValueKey('player-surface'),
-                            behavior: HitTestBehavior.opaque,
-                            onDoubleTap: widget.tv ? null : _toggleFull,
-                            child: ColoredBox(
-                              color: Colors.black,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  widget.video,
-                                  if (p.channel == null)
-                                    Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          16,
-                                          32,
-                                          16,
-                                          60,
-                                        ),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              s.resumeChannel?.name ??
-                                                  'Your next live moment',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleLarge
-                                                  ?.copyWith(
-                                                    color: Colors.white,
-                                                  ),
-                                            ),
-                                            const SizedBox(height: 8),
-                                            if (s.resumeChannel != null)
-                                              FilledButton.icon(
-                                                onPressed: () => run(
-                                                  () =>
-                                                      s.watch(s.resumeChannel!),
-                                                ),
-                                                icon: const Icon(
-                                                  Icons.play_arrow,
-                                                ),
-                                                label: const Text(
-                                                  'Resume channel',
-                                                ),
-                                              )
-                                            else
-                                              const Text(
-                                                'Choose a channel to begin',
-                                                style: TextStyle(
-                                                  color: Colors.white70,
-                                                ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(
+                              full || overlay ? 0 : palette.cornerRadius + 6,
+                            ),
+                            child: GestureDetector(
+                              key: const ValueKey('player-surface'),
+                              behavior: HitTestBehavior.opaque,
+                              onDoubleTap: widget.tv ? null : _toggleFull,
+                              child: ColoredBox(
+                                color: Colors.black,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    widget.video,
+                                    if (p.channel == null)
+                                      Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            32,
+                                            16,
+                                            60,
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                s.resumeChannel?.name ??
+                                                    'Your next live moment',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleLarge
+                                                    ?.copyWith(
+                                                      color: Colors.white,
+                                                    ),
                                               ),
-                                          ],
+                                              const SizedBox(height: 8),
+                                              if (s.resumeChannel != null)
+                                                FilledButton.icon(
+                                                  onPressed: () => run(
+                                                    () => s.watch(
+                                                      s.resumeChannel!,
+                                                    ),
+                                                  ),
+                                                  icon: const Icon(
+                                                    Icons.play_arrow,
+                                                  ),
+                                                  label: const Text(
+                                                    'Resume channel',
+                                                  ),
+                                                )
+                                              else
+                                                const Text(
+                                                  'Choose a channel to begin',
+                                                  style: TextStyle(
+                                                    color: Colors.white70,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  if (p.phase == PlaybackPhase.connecting ||
-                                      p.phase == PlaybackPhase.buffering ||
-                                      p.phase == PlaybackPhase.recovering)
-                                    const Center(
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
+                                    if (p.phase == PlaybackPhase.connecting ||
+                                        p.phase == PlaybackPhase.buffering ||
+                                        p.phase == PlaybackPhase.recovering)
+                                      const Center(
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                        ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -333,52 +357,6 @@ class _LiveShellState extends State<LiveShell> {
                           ),
                         ),
                       ],
-                      if (!overlay || full)
-                        Positioned(
-                          left: videoRect.left + 10,
-                          right: math.max(0, width - videoRect.right + 10),
-                          top: videoRect.top + 8,
-                          child: Row(
-                            children: [
-                              if (p.channel != null) _LiveBadge(phase: p.phase),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  p.channel?.name ?? 'CJN / LIVE',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                    backgroundColor: Colors.black87,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (!overlay || full)
-                        Positioned(
-                          left: videoRect.left,
-                          width: videoRect.width,
-                          top: math.min(height - 60, videoRect.bottom - 58),
-                          child: full && !fullControlsVisible
-                              ? Center(
-                                  child: Theme(
-                                    data: defaultTheme.definition.material(
-                                      tv: widget.tv,
-                                    ),
-                                    child: TextButton.icon(
-                                      autofocus: true,
-                                      onPressed: () => setState(
-                                        () => fullControlsVisible = true,
-                                      ),
-                                      icon: const Icon(Icons.expand_less),
-                                      label: const Text('Show controls'),
-                                    ),
-                                  ),
-                                )
-                              : _controls(),
-                        ),
                       if (overlay)
                         Positioned(
                           left: 20,
@@ -827,7 +805,7 @@ class _LiveShellState extends State<LiveShell> {
     );
   }
 
-  Widget _controls() => Theme(
+  Widget _controls(VoidCallback hide, FocusNode firstControl) => Theme(
     data: defaultTheme.definition.material(tv: widget.tv),
     child: Material(
       color: const Color(0xe6090e16),
@@ -839,6 +817,7 @@ class _LiveShellState extends State<LiveShell> {
           children: [
             IconButton(
               tooltip: 'Browse',
+              focusNode: firstControl,
               onPressed: () => p.present(
                 widget.tv ? Presentation.overlay : Presentation.split,
               ),
@@ -901,7 +880,7 @@ class _LiveShellState extends State<LiveShell> {
             if (p.presentation == Presentation.full)
               IconButton(
                 tooltip: 'Hide controls',
-                onPressed: () => setState(() => fullControlsVisible = false),
+                onPressed: hide,
                 icon: const Icon(Icons.expand_more),
               ),
           ],

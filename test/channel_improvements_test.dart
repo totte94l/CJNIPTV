@@ -68,6 +68,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byTooltip('Player info').hitTestable(), findsOneWidget);
+    await revealPlayer(tester);
     await tester.tap(find.byTooltip('Player info'));
     await tester.pumpAndSettle();
     expect(find.text('1920 × 1080'), findsOneWidget);
@@ -246,6 +247,7 @@ void main() {
       }
       s.playback.present(Presentation.split);
       await tester.pumpAndSettle();
+      await revealPlayer(tester);
       await tester.tap(find.byTooltip('Player info'));
       await tester.pumpAndSettle();
       expect(find.text('1920 × 1080'), findsOneWidget);

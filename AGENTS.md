@@ -54,7 +54,7 @@ Design for a television viewed at a distance and operated with a directional rem
 - Support Back to close the topmost dialog/overlay first, then navigate. Opening or closing browsing must preserve playback. Root exit must follow platform conventions and must not happen accidentally from an ordinary overlay dismissal.
 - Keep lists efficient and remember their scroll/focus positions.
 - Use an overlay or side panel to browse favorites, channels, search, and EPG while video and audio continue. Maintain enough video visibility to understand what is playing.
-- Full-screen playback controls must be discoverable, readable, and dismissible; auto-hide must not steal focus during interaction.
+- Full-screen playback controls and the top-left channel label hide together after three idle seconds. Mouse, keyboard and remote activity reveals/resets them; active held gestures must not be interrupted. Keep keyboard/remote/screen-reader access when hidden, and do not steal focus from browsing or dialogs. Desktop controls outside full-screen follow player hover or keyboard interaction.
 
 ### Windows and macOS
 
@@ -121,7 +121,7 @@ Support provider EPG and external XMLTV sources as first-class inputs to a commo
 
 Favorites must be easy to add/remove from channel browsing and playback context, persist across restart, and remain scoped to the correct account. Provider refresh must not erase favorites or user mappings. Retain identifiable unavailable channels with a clear status or apply a documented reconciliation rule.
 
-Search must find channels by name and category and support guide/program search when guide data is present. Debounce expensive work, cancel stale requests, and preserve navigation and playback. Search results must distinguish channel activation from program details.
+Search must find channels by name and category and support guide/program search when guide data is present. Debounce expensive work, cancel stale requests, and preserve navigation and playback. Search results must distinguish channel activation from program details. Background guide/mapping updates must retain visible results and scroll/focus while refreshing without a recurring searching/empty-list flash. Coalesce work and reject stale completions from changed queries.
 
 Use a local database or structured persistent store with schema versioning and migrations. Separate credentials from ordinary settings/cache data. Store favorites, mappings, preferences, source configuration, and cache metadata with stable keys. Make data refresh and migrations recoverable, and test them without real user data.
 

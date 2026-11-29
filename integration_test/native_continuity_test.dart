@@ -2,6 +2,7 @@
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart' show MediaKit;
@@ -201,6 +202,8 @@ void main() {
       expect(info.audioCodec, 'aac');
       expect(info.fps, greaterThan(0));
       expect(info.fields.values.any((value) => value.contains('://')), isFalse);
+      await tester.tap(find.byKey(const ValueKey('player-surface')));
+      await elapse(const Duration(milliseconds: 350));
       await tester.ensureVisible(find.byTooltip('Player info'));
       await tester.tap(find.byTooltip('Player info'));
       await tester.pump();
@@ -225,6 +228,8 @@ void main() {
         expect(coordinator.presentation, Presentation.split);
         expect(port.opens, 1);
       }
+      await tester.tap(find.byKey(const ValueKey('player-surface')));
+      await elapse(const Duration(milliseconds: 350));
       await tester.tap(find.byTooltip('Add playing channel to lists'));
       await elapse(const Duration(milliseconds: 250));
       await tester.enterText(
@@ -271,11 +276,17 @@ void main() {
           await elapse(const Duration(milliseconds: 250));
         }
         if (presentation == Presentation.full) {
+          await tester.tap(find.byKey(const ValueKey('player-surface')));
+          await elapse(const Duration(milliseconds: 350));
           await tester.tap(find.byTooltip('Hide controls'));
           await tester.pump();
-          expect(find.text('Show controls'), findsOneWidget);
+          expect(find.byKey(const ValueKey('player-controls')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('player-channel-label')),
+            findsNothing,
+          );
           await elapse(const Duration(milliseconds: 250));
-          await tester.tap(find.text('Show controls'));
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pump();
         }
         await elapse(const Duration(seconds: 2));
@@ -294,6 +305,20 @@ void main() {
         expect(port.native.player.state.volume, volume);
         expect(port.disposals, 0);
       }
+      coordinator.present(Presentation.full);
+      await tester.tap(find.byKey(const ValueKey('player-surface')));
+      await elapse(const Duration(milliseconds: 350));
+      expect(find.byKey(const ValueKey('player-controls')), findsOneWidget);
+      await elapse(const Duration(milliseconds: 3100));
+      expect(find.byKey(const ValueKey('player-controls')), findsNothing);
+      expect(find.byKey(const ValueKey('player-channel-label')), findsNothing);
+      expect(port.native.player.state.position, greaterThan(position));
+      expect(port.opens, 1);
+      expect(coordinator.session, identity);
+      expect(port.native.player.state.audioParams.channelCount, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('player-controls')), findsOneWidget);
       // Decoded audio parameters and advancing time are not acoustic/surface proof.
       // Complete the visual/audible checklist in docs/NATIVE_VERIFICATION.md too.
       await tester.pumpWidget(const SizedBox());

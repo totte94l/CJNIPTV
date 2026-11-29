@@ -69,6 +69,7 @@ void main() {
       );
       await tester.tap(find.text('North 1'));
       await tester.pump();
+      await revealPlayer(tester);
       expect(playback.phase, PlaybackPhase.connecting);
       expect(find.text('CONNECTING'), findsOneWidget);
       expect(
@@ -293,7 +294,11 @@ void main() {
             await tester.tap(find.byTooltip('Hide controls'));
             await tester.pumpAndSettle();
             expect(find.byTooltip('Mute'), findsNothing);
-            expect(find.text('Show controls'), findsOneWidget);
+            expect(find.byKey(const ValueKey('player-controls')), findsNothing);
+            expect(
+              find.byKey(const ValueKey('player-channel-label')),
+              findsNothing,
+            );
             await tester.sendKeyEvent(LogicalKeyboardKey.enter);
             await tester.pumpAndSettle();
             expect(find.byTooltip('Mute'), findsOneWidget);
