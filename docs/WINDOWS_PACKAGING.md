@@ -8,12 +8,15 @@ Build on Windows with the pinned Flutter SDK, Visual Studio C++ workload and the
 
 ```powershell
 python tool/bootstrap.py
+flutter clean
 flutter pub get
 flutter build windows --release
 python tool/verify_windows_bundle.py build/windows/x64/runner/Release --output build/windows/x64/runner/Release/WINDOWS-PACKAGE.json
 ```
 
 Distribute the entire `Release` directory. Users extract the whole ZIP and start `cjn_iptv.exe`; Visual Studio and a separate C++ runtime install are unnecessary for this app-local package. `WINDOWS-README.txt` accompanies it. The dependency manifest records each native file's SHA-256 and imports. C++ redistributables retain Microsoft's license terms; their permitted deployment source is the compiler's Redist folder.
+
+The pinned ANGLE package includes an unused Debug `zlib.dll`. Its imports were inspected alongside every renderer DLL; none of the shipped renderer DLLs depends on it. Windows removes that exact unused file from the upstream bundle list, retaining EGL/GLES/Vulkan/compiler components. See [the native dependency review](NATIVE_DEPENDENCIES.md) for archive hashes and evidence. The verifier still rejects Debug CRTs in any shipped file, and fails if a required dependency is removed. Extract downloads into a new folder; do not merge an old Debug runner into the Release package.
 
 For exact-package CI launch evidence, build the explicit diagnostic variant and run it on a disposable demo profile:
 

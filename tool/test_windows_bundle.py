@@ -82,9 +82,10 @@ class WindowsBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(BundleError, 'application-local runtime'):
                 verify_bundle(root)
             bundle(root)
-            (root / 'plugin.dll').write_bytes(pe(delay=['third_party_codec.dll']))
-            with self.assertRaisesRegex(BundleError, 'missing application-local dependency'):
-                verify_bundle(root)
+            for dependency in ['third_party_codec.dll', 'zlib.dll']:
+                (root / 'plugin.dll').write_bytes(pe(delay=[dependency]))
+                with self.assertRaisesRegex(BundleError, 'missing application-local dependency'):
+                    verify_bundle(root)
 
     def test_android_only_java_bridge_must_not_introduce_an_unbundled_windows_jvm(self):
         with tempfile.TemporaryDirectory() as temp:

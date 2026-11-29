@@ -95,10 +95,13 @@ def configure(root):
         jni_disabled = 'set(CMAKE_DISABLE_FIND_PACKAGE_JNI TRUE)'
         if jni_disabled not in text and plugin_include in text:
             text = text.replace(plugin_include, jni_disabled + '\nset(JNI_FOUND FALSE)\n' + plugin_include)
-            windows_cmake.write_text(text, encoding='utf-8')
+        angle_cleanup = 'list(REMOVE_ITEM PLUGIN_BUNDLED_LIBRARIES "${CMAKE_BINARY_DIR}/ANGLE/zlib.dll")'
+        if angle_cleanup not in text and plugin_include in text:
+            text = text.replace(plugin_include, plugin_include + '\n' + angle_cleanup)
         runtime_include = 'include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/windows_runtime.cmake")'
         if runtime_include not in text:
-            windows_cmake.write_text(text.rstrip() + '\n\n' + runtime_include + '\n', encoding='utf-8')
+            text = text.rstrip() + '\n\n' + runtime_include + '\n'
+        windows_cmake.write_text(text, encoding='utf-8')
     # Keep the generated bundle/executable names consistent with Xcode's scheme
     # and test host, while giving the application a friendly display name.
     info = root / 'macos/Runner/Info.plist'

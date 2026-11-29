@@ -38,6 +38,8 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(cmake.read_text().count('include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/windows_runtime.cmake")'), 1)
             self.assertEqual(cmake.read_text().count('set(CMAKE_DISABLE_FIND_PACKAGE_JNI TRUE)'), 1)
             self.assertLess(cmake.read_text().index('CMAKE_DISABLE_FIND_PACKAGE_JNI'), cmake.read_text().index('include(flutter/generated_plugins.cmake)'))
+            self.assertEqual(cmake.read_text().count('list(REMOVE_ITEM PLUGIN_BUNDLED_LIBRARIES "${CMAKE_BINARY_DIR}/ANGLE/zlib.dll")'), 1)
+            self.assertGreater(cmake.read_text().index('list(REMOVE_ITEM PLUGIN_BUNDLED_LIBRARIES'), cmake.read_text().index('include(flutter/generated_plugins.cmake)'))
             doc = ET.parse(manifest).getroot()
             self.assertEqual(len(doc.findall('uses-permission')), 1)
             self.assertEqual(len(doc.findall('uses-feature')), 2)

@@ -65,6 +65,11 @@ class TvBootTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wait_for_tv('physical-tv', run=lambda *a, **k: self.fail('Must not run adb'))
 
+    def test_dead_emulator_fails_immediately_without_waiting_out_the_boot_deadline(self):
+        with self.assertRaisesRegex(RuntimeError, 'exited before input readiness'):
+            wait_for_tv('emulator-5554', process_running=lambda: False,
+                        run=lambda *a, **k: self.fail('Dead emulator must not run adb'))
+
 
 if __name__ == '__main__':
     unittest.main()

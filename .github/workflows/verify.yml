@@ -61,13 +61,20 @@ jobs:
           sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/cjn-tv-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           set +o pipefail
           yes | "$sdk_tools/sdkmanager" --licenses > /dev/null
           set -o pipefail
           "$sdk_tools/sdkmanager" --install platform-tools emulator 'system-images;android-36;android-tv;x86_64'
           "$sdk_tools/avdmanager" create avd --force --name cjn-ci-tv --package 'system-images;android-36;android-tv;x86_64' --device tv_1080p <<< no
           "$ANDROID_HOME/emulator/emulator" -avd cjn-ci-tv -port 5554 -cores 2 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > "$RUNNER_TEMP/tv-emulator.log" 2>&1 &
-          python3 tool/wait_android_tv.py emulator-5554
+          tv_emulator_pid=$!
+          if ! python3 tool/wait_android_tv.py emulator-5554 --emulator-pid "$tv_emulator_pid"; then
+            tail -80 "$RUNNER_TEMP/tv-emulator.log"
+            exit 1
+          fi
       - name: Verify TV remote, mock flow, native media and credential restart
         run: |
           flutter test integration_test/tv_remote_test.dart -d emulator-5554 --dart-define=TV=true

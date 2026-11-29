@@ -61,6 +61,10 @@ add_subdirectory("runner")
 set(CMAKE_DISABLE_FIND_PACKAGE_JNI TRUE)
 set(JNI_FOUND FALSE)
 include(flutter/generated_plugins.cmake)
+# The pinned ANGLE archive includes an unused Debug zlib DLL. Its shipped EGL,
+# GLES, Vulkan and compiler binaries have no zlib imports or dynamic-load names.
+# Keep the required ANGLE renderer; never distribute that unrelated Debug DLL.
+list(REMOVE_ITEM PLUGIN_BUNDLED_LIBRARIES "${CMAKE_BINARY_DIR}/ANGLE/zlib.dll")
 
 
 # === Installation ===
