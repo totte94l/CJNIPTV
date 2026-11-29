@@ -16,7 +16,7 @@ import re
 import struct
 
 # Windows 10/11 OS components only, not Visual Studio/VC redistributables.
-SYSTEM_DLLS = set('''advapi32 avrt bcrypt bcryptprimitives cabinet cfgmgr32
+SYSTEM_DLLS = set('''advapi32 avicap32 avrt bcrypt bcryptprimitives cabinet cfgmgr32
 clbcatq comctl32 comdlg32 combase credui crypt32 cryptbase cryptnet cryptsp
 cryptui d2d1 d3d9 d3d11 d3d12 d3dcompiler_47 dbghelp dbgcore dnsapi dsound
 DWrite dwmapi dxcore dxgi dxva2 gdi32 gdi32full glu32 hid imagehlp imm32

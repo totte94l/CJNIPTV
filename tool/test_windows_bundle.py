@@ -58,10 +58,11 @@ class WindowsBundleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
             bundle(root)
+            (root / 'libmpv-2.dll').write_bytes(pe(['AVICAP32.dll']))
             report = verify_bundle(root)
             self.assertEqual(report['architecture'], 'x64')
             self.assertEqual(set(report['runtimeFiles']), REQUIRED_CRT)
-            self.assertEqual(len(report['nativeFiles']), 5)
+            self.assertEqual(len(report['nativeFiles']), 6)
             self.assertTrue(all(len(record['sha256']) == 64 for record in report['nativeFiles']))
 
     def test_rejects_debug_runtime_in_a_transitive_plugin_and_delay_import(self):
