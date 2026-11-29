@@ -91,6 +91,11 @@ def configure(root):
     windows_cmake = root / 'windows/CMakeLists.txt'
     if windows_cmake.exists():
         text = windows_cmake.read_text(encoding='utf-8')
+        plugin_include = 'include(flutter/generated_plugins.cmake)'
+        jni_disabled = 'set(CMAKE_DISABLE_FIND_PACKAGE_JNI TRUE)'
+        if jni_disabled not in text and plugin_include in text:
+            text = text.replace(plugin_include, jni_disabled + '\nset(JNI_FOUND FALSE)\n' + plugin_include)
+            windows_cmake.write_text(text, encoding='utf-8')
         runtime_include = 'include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/windows_runtime.cmake")'
         if runtime_include not in text:
             windows_cmake.write_text(text.rstrip() + '\n\n' + runtime_include + '\n', encoding='utf-8')

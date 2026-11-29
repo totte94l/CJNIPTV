@@ -85,6 +85,14 @@ class WindowsBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(BundleError, 'missing application-local dependency'):
                 verify_bundle(root)
 
+    def test_android_only_java_bridge_must_not_introduce_an_unbundled_windows_jvm(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            bundle(root)
+            (root / 'dartjni.dll').write_bytes(pe(['jvm.dll']))
+            with self.assertRaisesRegex(BundleError, 'missing application-local dependency jvm.dll'):
+                verify_bundle(root)
+
     def test_truncated_invalid_and_wrong_architecture_native_files_are_rejected(self):
         for binary in [b'MZ', b'not-a-binary', pe()[:0x100], pe(machine=0x14c)]:
             with self.assertRaises(BundleError):

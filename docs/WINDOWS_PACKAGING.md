@@ -2,7 +2,7 @@
 
 The Windows 11 report showed `MSVCP140D.dll` missing. The `D` suffix identifies the developer runtime: publishing a Debug runner was a packaging error. A successful launch on a Visual Studio-equipped CI host did not establish portability. Installing the ordinary Visual C++ Redistributable does not supply that Debug DLL. Use the replacement **windows-release-x64** package; previous Windows Debug links are withdrawn.
 
-The portable bundle includes the executable, Flutter/plugins/media DLLs, the complete `data` directory and app-local **Release** Microsoft C++ redistributables. `tool/windows_runtime.cmake` uses CMake's compiler-aware `InstallRequiredSystemLibraries`, explicitly excluding Debug and OS Universal CRT copies. Windows 10/11 provide OS components; x64 binaries require x64 Windows or supported OS emulation. The package is unsigned, with no installer/store publication.
+The portable bundle includes the executable, Flutter/plugins/media DLLs, the complete `data` directory and app-local **Release** Microsoft C++ redistributables. `tool/windows_runtime.cmake` uses CMake's compiler-aware `InstallRequiredSystemLibraries`, explicitly excluding Debug and OS Universal CRT copies. The Android path-provider dependency also brings an optional JNI bridge. Windows explicitly disables finding JNI/JVM, so a JDK installed on the build host cannot add an unused `dartjni.dll`/`jvm.dll` dependency to this app. Java is not required. Windows 10/11 provide OS components; x64 binaries require x64 Windows or supported OS emulation. The package is unsigned, with no installer/store publication.
 
 Build on Windows with the pinned Flutter SDK, Visual Studio C++ workload and the root README prerequisites:
 
