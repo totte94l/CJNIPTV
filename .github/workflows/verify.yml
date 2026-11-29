@@ -64,6 +64,7 @@ jobs:
           profile: tv_1080p
           disable-linux-hw-accel: false
           script: |
+            flutter test integration_test/tv_remote_test.dart -d emulator-5554 --dart-define=TV=true
             flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
             flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
             python3 tool/run_native_check.py emulator-5554 "$RUNNER_TEMP/cjn-test.mp4" --live-hls
@@ -140,7 +141,17 @@ jobs:
       - name: Restore application entrypoint for desktop artifact
         id: product
         if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
-        run: flutter build ${{ matrix.target }} --debug --target=lib/main.dart
+        shell: bash
+        run: |
+          if [ "${{ matrix.target }}" = windows ]; then
+            flutter build windows --release --dart-define=CJN_PACKAGE_PROBE=true --target=lib/main.dart
+          else
+            flutter build macos --debug --target=lib/main.dart
+          fi
+      - name: Verify Windows Release dependency closure without developer runtime fallback
+        id: windowspackage
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' }}
+        run: python tool/verify_windows_bundle.py build/windows/x64/runner/Release --output build/windows/x64/runner/Release/WINDOWS-PACKAGE.json
       - name: Archive macOS app with executable modes and framework symlinks
         id: archive
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.product.conclusion == 'success' }}
@@ -151,9 +162,9 @@ jobs:
         run: python3 tool/smoke_desktop_app.py macos "$RUNNER_TEMP/cjn-macos-debug.tar.gz" --output "$RUNNER_TEMP/startup-proof"
       - name: Launch the packaged Windows app and verify its actual first screen
         id: windowsstartup
-        if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.windowspackage.conclusion == 'success' }}
         shell: bash
-        run: python tool/smoke_desktop_app.py windows build/windows/x64/runner/Debug/cjn_iptv.exe --output "$RUNNER_TEMP/startup-proof"
+        run: python tool/smoke_desktop_app.py windows build/windows/x64/runner/Release/cjn_iptv.exe --output "$RUNNER_TEMP/startup-proof"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -163,8 +174,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' && steps.windowsstartup.conclusion == 'success' }}
         with:
-          name: windows-debug
-          path: build/windows/x64/runner/Debug/
+          name: windows-release-x64
+          path: build/windows/x64/runner/Release/
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.archive.conclusion == 'success' && steps.macstartup.conclusion == 'success' }}
         with:

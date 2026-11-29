@@ -86,6 +86,14 @@ def configure(root):
             for before, after in changes:
                 text = text.replace(before, after)
             path.write_text(text, encoding='utf-8')
+    # Bootstrap must retain portable Windows runtime packaging even when the
+    # standard runner is regenerated. The template is owned outside windows/.
+    windows_cmake = root / 'windows/CMakeLists.txt'
+    if windows_cmake.exists():
+        text = windows_cmake.read_text(encoding='utf-8')
+        runtime_include = 'include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/windows_runtime.cmake")'
+        if runtime_include not in text:
+            windows_cmake.write_text(text.rstrip() + '\n\n' + runtime_include + '\n', encoding='utf-8')
     # Keep the generated bundle/executable names consistent with Xcode's scheme
     # and test host, while giving the application a friendly display name.
     info = root / 'macos/Runner/Info.plist'

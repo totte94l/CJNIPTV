@@ -29,8 +29,13 @@ class BootstrapTests(unittest.TestCase):
                 path.write_bytes(plistlib.dumps({'com.apple.security.app-sandbox': True,
                     'com.apple.security.files.user-selected.read-only': True,
                     'keychain-access-groups': ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']}))
+            cmake = root / 'windows/CMakeLists.txt'
+            cmake.parent.mkdir(parents=True)
+            cmake.write_text('# Native entries must survive bootstrap.\n')
             configure(root)
             configure(root)
+            self.assertTrue(cmake.read_text().startswith('# Native entries must survive bootstrap.'))
+            self.assertEqual(cmake.read_text().count('include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/windows_runtime.cmake")'), 1)
             doc = ET.parse(manifest).getroot()
             self.assertEqual(len(doc.findall('uses-permission')), 1)
             self.assertEqual(len(doc.findall('uses-feature')), 2)

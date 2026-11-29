@@ -1,6 +1,6 @@
 # Native playback release gate
 
-**Automated native checks pass on Android TV and macOS; Windows is blocked by its runner's missing audio device.** A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. Complete this checklist before stating the entire playback contract is satisfied.
+**Automated native checks pass on Android TV and macOS; Windows native audio is blocked by its runner's missing audio device.** Windows package startup is a separate gate: previous Debug-host startup results did not prove portability and their downloads are withdrawn. Use the Release bundle/runtime checks in [WINDOWS_PACKAGING.md](WINDOWS_PACKAGING.md). A fake player and an advancing timestamp do not prove rendered video or uninterrupted audible output. Complete this checklist before stating the entire playback contract is satisfied.
 
 [Version 0.1.5 build-8 run 46250669324](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324), application source `a1870e2da44ddc11eef7a336b3cbd23bba24df34`, passed Android TV and Mac native MP4/live-HLS checks, all builds/mock flows/credential restarts and both desktop packaged cold launches. Native tests now wait for controls and the top-left channel label to hide after three seconds, then reveal them with Enter while retaining one open/session and decoded audio/video. Desktop mouse/keyboard/consumed-slider-key/gesture timing and silent search refresh are checked by the 63-case mock-backed suite. Both final startup screenshots were inspected. Windows native audio remains blocked by zero sound devices. Exact artifacts and results are in [VERIFICATION.md](VERIFICATION.md).
 
@@ -16,10 +16,10 @@ On a disposable demo profile, reproduce with:
 
 ```sh
 python3 tool/smoke_desktop_app.py macos cjn-macos-debug.tar.gz --output /tmp/cjn-startup-proof
-python tool/smoke_desktop_app.py windows C:/path/to/Debug/cjn_iptv.exe --output C:/Temp/cjn-startup-proof
+python tool/smoke_desktop_app.py windows C:/path/to/Release/cjn_iptv.exe --output C:/Temp/cjn-startup-proof
 ```
 
-Only run the matching host command. The debug-only opt-in probe captures the app's own canvas, not the desktop; normal launches and all release builds capture nothing. Account/source/favorite/mapping/channel-list/custom-theme/remembered-channel data cause the capture to be refused. The helper terminates only its launched test process and preserves saved settings.
+Only run the matching host command. The explicitly enabled opt-in probe captures the app's own canvas, not the desktop; normal launches capture nothing. Ordinary Release builds disable the probe unless compiled with `--dart-define=CJN_PACKAGE_PROBE=true`; CI enables that flag for the exact Windows Release package, while still requiring the per-launch token and demo-only data guard. Account/source/favorite/mapping/channel-list/custom-theme/remembered-channel data cause the capture to be refused. The helper terminates only its launched test process and preserves saved settings.
 
 Use a **disposable test installation/device/profile**, without real provider data. Flutter 3.38.5's `flutter test` uninstalls Android integration apps and clears their data on teardown. The dedicated restart helper preserves its Android installation using `--keep-app-running` plus `adb shell am force-stop`; it never uses uninstall/clear-data between its phases.
 

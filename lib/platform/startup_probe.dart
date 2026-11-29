@@ -6,11 +6,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// Opt-in local CI evidence from the exact packaged debug app, without a driver.
-/// Normal launches capture nothing; release builds always disable this probe.
+/// Opt-in local CI evidence from the exact packaged app, without a driver.
+/// Release builds disable it unless explicitly compiled with CJN_PACKAGE_PROBE.
+/// Normal launches capture nothing; token and demo-only guards still apply.
 class StartupProbe {
   static String? get _token {
-    if (!kDebugMode || !(Platform.isMacOS || Platform.isWindows)) return null;
+    const diagnosticBuild = bool.fromEnvironment('CJN_PACKAGE_PROBE');
+    if ((!kDebugMode && !diagnosticBuild) ||
+        !(Platform.isMacOS || Platform.isWindows))
+      return null;
     final value = Platform.environment['CJN_STARTUP_SMOKE'];
     return value != null && RegExp(r'^[a-f0-9]{32}$').hasMatch(value)
         ? value

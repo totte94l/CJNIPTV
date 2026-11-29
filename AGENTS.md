@@ -52,7 +52,7 @@ Design for a television viewed at a distance and operated with a directional rem
 - Provide obvious focus, predictable directional movement, sensible initial focus, and focus restoration when returning from details or closing overlays.
 - Avoid focus traps, pointer-only actions, hover dependencies, and mandatory text entry where a remote-friendly alternative exists.
 - Support Back to close the topmost dialog/overlay first, then navigate. Opening or closing browsing must preserve playback. Root exit must follow platform conventions and must not happen accidentally from an ordinary overlay dismissal.
-- Keep lists efficient and remember their scroll/focus positions.
+- Keep lists efficient and remember their scroll/focus positions. D-pad focus must cross virtual-row boundaries and escape content panels; disabled/hidden player surfaces must not capture browsing focus. Forms and value controls must be escapable using arrows/OK/Back without requiring Tab.
 - Use an overlay or side panel to browse favorites, channels, search, and EPG while video and audio continue. Maintain enough video visibility to understand what is playing.
 - Full-screen playback controls and the top-left channel label hide together after three idle seconds. Mouse, keyboard and remote activity reveals/resets them; active held gestures must not be interrupted. Keep keyboard/remote/screen-reader access when hidden, and do not steal focus from browsing or dialogs. Desktop controls outside full-screen follow player hover or keyboard interaction.
 
@@ -200,7 +200,7 @@ Provide a CI pipeline with formatting verification, static analysis, unit/widget
 
 - Use a pinned documented Flutter toolchain and cache dependencies safely.
 - Build the Android TV application and verify TV launcher configuration, directional navigation, and relevant manifest/device requirements.
-- Build Windows on Windows and macOS on macOS; check native media dependencies and packaging resources.
+- Build Windows on Windows and macOS on macOS; check native media dependencies and packaging resources. Windows downloads must use Release configuration and app-local redistributable C++ runtimes, with no debug CRT imports. Check the actual loaded runtime paths as well as startup on the developer host; do not publish the Debug runner as a portable download.
 - Keep signing/notarization credentials in protected CI secrets, never in the repository. Pull-request checks must work without production secrets.
 - Publish test reports and permitted build artifacts where supported. Do not silently skip required platform jobs.
 - If a runner, hardware device, or signing capability is unavailable, preserve the configuration and report that check as unverified, with exact reproduction steps.

@@ -1,7 +1,7 @@
 name: cjn_iptv
 description: A live television workspace for TV and desktop.
 publish_to: none
-version: 0.1.5+8
+version: 0.1.6+9
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.38.5'

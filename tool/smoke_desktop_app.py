@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch the real packaged debug app without Flutter test/driver or warm frames."""
+"""Launch the exact packaged app; Windows also verifies portable Release dependencies."""
 import argparse
 import json
 import os
@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import uuid
+from verify_windows_bundle import verify_bundle, process_modules, verify_runtime_locations
 
 
 def valid_report(report, token):
@@ -73,6 +74,7 @@ def main():
             info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
             executable = bundle / 'Contents/MacOS' / info['CFBundleExecutable']
         else:
+            windows_package = verify_bundle(source.parent)
             runner = directory / 'runner'
             shutil.copytree(source.parent, runner)
             executable = runner / source.name
@@ -120,7 +122,7 @@ def main():
                 raise SystemExit('Packaged app did not reach a populated first screen within the startup deadline.')
             if not valid_report(report, token):
                 raise SystemExit('Packaged app startup or non-black UI verification failed.')
-            # The debug-only app probe refuses capture unless demo mode is active.
+            # The explicitly enabled app probe refuses capture unless demo mode is active.
             image = pathlib.Path(report['image'])
             if image.name != f'cjn-startup-{token}.png':
                 raise SystemExit('Unexpected startup capture filename.')
@@ -128,6 +130,10 @@ def main():
             shutil.copyfile(image, args.output / f'{args.target}-startup.png')
             evidence = {key: report[key] for key in (
                 'status', 'channels', 'volume', 'width', 'height', 'colors', 'nonBlackRatio')}
+            if args.target == 'windows':
+                evidence['runtimeModules'] = verify_runtime_locations(process_modules(process.pid), executable.parent)
+                (args.output / 'windows-package.json').write_text(json.dumps(windows_package, indent=2), encoding='utf-8')
+                print('Windows loader used the application-local Release C++ runtime.')
             (args.output / f'{args.target}-startup.json').write_text(json.dumps(evidence, indent=2))
             print('Packaged app launched directly: populated, non-black demo screen and initialized volume verified.')
             print(json.dumps(evidence))

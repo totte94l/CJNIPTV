@@ -8,6 +8,7 @@ import '../features/accounts/provider.dart';
 import '../features/channels/artwork.dart';
 import '../features/channels/channel_lists.dart';
 import '../features/channels/stable_channel_list.dart';
+import '../features/channels/tv_channel_focus.dart';
 import '../features/playback/diagnostics.dart';
 import '../features/themes/theme_definition.dart';
 import '../features/themes/theme_presets.dart';
@@ -16,6 +17,8 @@ import '../features/epg/xmltv.dart';
 import '../features/playback/coordinator.dart';
 import '../features/playback/player_chrome.dart';
 import 'state.dart';
+import 'managed_dialog.dart';
+import 'tv_value_stepper.dart';
 
 class TelevisionApp extends StatelessWidget {
   const TelevisionApp({
@@ -36,6 +39,34 @@ class TelevisionApp extends StatelessWidget {
       theme: state.themes.active.material(tv: tv),
       // Avoid color interpolation hiding focus or creating low-contrast frames.
       themeAnimationDuration: Duration.zero,
+      shortcuts: tv
+          ? {
+              ...WidgetsApp.defaultShortcuts,
+              const SingleActivator(LogicalKeyboardKey.select):
+                  const ActivateIntent(),
+              const SingleActivator(LogicalKeyboardKey.gameButtonA):
+                  const ActivateIntent(),
+            }
+          : null,
+      builder: tv
+          ? (context, child) => Shortcuts(
+              shortcuts: const {
+                SingleActivator(
+                  LogicalKeyboardKey.arrowDown,
+                ): DirectionalFocusIntent(
+                  TraversalDirection.down,
+                  ignoreTextFields: false,
+                ),
+                SingleActivator(
+                  LogicalKeyboardKey.arrowUp,
+                ): DirectionalFocusIntent(
+                  TraversalDirection.up,
+                  ignoreTextFields: false,
+                ),
+              },
+              child: child!,
+            )
+          : null,
       home: LiveShell(state: state, video: video, tv: tv),
     ),
   );
@@ -67,8 +98,160 @@ class _LiveShellState extends State<LiveShell> {
   final focusedChannel = <String, String>{};
   final guideOffset = ValueNotifier<double>(0);
   bool _atTvRoot = false;
+  final _navigationFocus = <String, FocusNode>{};
+  final _searchFocus = FocusNode(debugLabel: 'Search input');
+  final _tvRows = <String, FocusNode>{};
+  ScrollController? _channelScroll;
+  double _channelExtent = 106;
+  int _tvFocusGeneration = 0;
+  String? _pendingTvChannel;
+  bool _focusSearchResults = false;
+  late String _observedSection = s.section;
+  late Presentation _observedPresentation = p.presentation;
+
+  @override
+  void initState() {
+    super.initState();
+    s.addListener(_tvStateChanged);
+    p.addListener(_tvPresentationChanged);
+  }
+
+  void _tvStateChanged() {
+    if (!widget.tv) return;
+    if (_observedSection != s.section) {
+      _observedSection = s.section;
+      _focusSearchResults = false;
+      _focusTvNavigation();
+    } else if (_focusSearchResults && !s.searching && s.visible.isNotEmpty) {
+      _focusSearchResults = false;
+      _focusTvChannel(0);
+    }
+  }
+
+  void _tvPresentationChanged() {
+    if (!widget.tv || _observedPresentation == p.presentation) return;
+    _observedPresentation = p.presentation;
+    if (p.presentation != Presentation.full) _focusTvContent();
+  }
+
+  void _focusTvNavigation() {
+    ++_tvFocusGeneration;
+    _pendingTvChannel = null;
+    final current = _navigationFocus[s.section];
+    if (current?.context != null && p.presentation != Presentation.full) {
+      current!.requestFocus();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && p.presentation != Presentation.full)
+        _navigationFocus[s.section]?.requestFocus();
+    });
+  }
+
+  void _focusTvContent() {
+    final section = s.section;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          s.section != section ||
+          p.presentation == Presentation.full)
+        return;
+      if (section == 'Search') {
+        _searchFocus.requestFocus();
+        return;
+      }
+      if (const ['Channels', 'Favorites', 'Guide'].contains(section) &&
+          s.visible.isNotEmpty) {
+        final index = s.visible.indexWhere(
+          (c) => c.id == (focusedChannel[section] ?? s.rememberedChannelId),
+        );
+        _focusTvChannel(index < 0 ? 0 : index);
+        return;
+      }
+      if (const ['Channels', 'Favorites', 'Guide'].contains(section)) {
+        _focusTvNavigation();
+        return;
+      }
+      final scope = scopes[section];
+      if (scope?.context != null) {
+        FocusTraversalGroup.of(
+          scope!.context!,
+        ).findFirstFocus(scope, ignoreCurrentFocus: true)?.requestFocus();
+      }
+    });
+  }
+
+  void _registerTvRow(String id, FocusNode node, bool attached) {
+    if (attached) {
+      _tvRows[id] = node;
+    } else if (identical(_tvRows[id], node)) {
+      _tvRows.remove(id);
+    }
+  }
+
+  void _moveTvChannel(String from, int delta) {
+    final list = s.visible;
+    final current = list.indexWhere((c) => c.id == (_pendingTvChannel ?? from));
+    if (current < 0) return;
+    final target = current + delta;
+    if (target < 0) {
+      _focusTvNavigation();
+    } else if (target < list.length) {
+      _focusTvChannel(target);
+    }
+  }
+
+  void _focusTvChannel(int index) {
+    final list = s.visible;
+    if (!widget.tv || index < 0 || index >= list.length) return;
+    final id = list[index].id, section = s.section;
+    final generation = ++_tvFocusGeneration;
+    _pendingTvChannel = id;
+    final controller = _channelScroll;
+    if (controller != null && controller.hasClients) {
+      final start = index * _channelExtent, end = (index + 1) * _channelExtent;
+      final viewport = controller.position.viewportDimension;
+      final offset = start < controller.offset
+          ? start
+          : end > controller.offset + viewport
+          ? end - viewport
+          : controller.offset;
+      controller.jumpTo(offset.clamp(0.0, controller.position.maxScrollExtent));
+    }
+    void apply() {
+      if (!mounted ||
+          generation != _tvFocusGeneration ||
+          s.section != section ||
+          p.presentation == Presentation.full)
+        return;
+      final node = _tvRows[id];
+      if (node != null && node.context != null) {
+        _pendingTvChannel = null;
+        node.requestFocus();
+      }
+    }
+
+    // A remote can move past the currently built cache. Scroll first, then
+    // focus the newly mounted target instead of falling into an empty scope.
+    WidgetsBinding.instance.addPostFrameCallback((_) => apply());
+    if (_tvRows[id]?.context != null) apply();
+  }
+
+  void _tvSearchSubmitted() {
+    _focusSearchResults = true;
+    if (!s.searching && s.visible.isNotEmpty) {
+      _focusSearchResults = false;
+      _focusTvChannel(0);
+    }
+  }
+
   @override
   void dispose() {
+    s.removeListener(_tvStateChanged);
+    p.removeListener(_tvPresentationChanged);
+    for (final node in _navigationFocus.values) {
+      node.dispose();
+    }
+    _searchFocus.dispose();
     search.dispose();
     guideOffset.dispose();
     for (final f in scopes.values) {
@@ -347,7 +530,13 @@ class _LiveShellState extends State<LiveShell> {
                                   child: FocusScope(
                                     node: scopes.putIfAbsent(
                                       s.section,
-                                      FocusScopeNode.new,
+                                      () => FocusScopeNode(
+                                        debugLabel: 'Browsing ${s.section}',
+                                        traversalEdgeBehavior:
+                                            TraversalEdgeBehavior.parentScope,
+                                        directionalTraversalEdgeBehavior:
+                                            TraversalEdgeBehavior.parentScope,
+                                      ),
                                     ),
                                     child: _content(),
                                   ),
@@ -444,6 +633,10 @@ class _LiveShellState extends State<LiveShell> {
         padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 3),
         child: IconButton(
           autofocus: i == 0,
+          focusNode: _navigationFocus.putIfAbsent(
+            names[i],
+            () => FocusNode(debugLabel: 'Navigation ${names[i]}'),
+          ),
           tooltip: names[i],
           isSelected: s.section == names[i],
           style: IconButton.styleFrom(
@@ -459,6 +652,7 @@ class _LiveShellState extends State<LiveShell> {
               s.search('');
             }
             s.navigate(names[i]);
+            if (widget.tv) _focusTvContent();
           },
           icon: Icon(icons[i]),
         ),
@@ -565,12 +759,28 @@ class _LiveShellState extends State<LiveShell> {
         if (s.section == 'Search')
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: TextField(
-              controller: search,
-              onChanged: s.search,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Channels, categories, programs',
+            child: Shortcuts(
+              shortcuts: widget.tv
+                  ? {
+                      const SingleActivator(LogicalKeyboardKey.arrowDown):
+                          VoidCallbackIntent(_tvSearchSubmitted),
+                      const SingleActivator(LogicalKeyboardKey.arrowUp):
+                          VoidCallbackIntent(_focusTvNavigation),
+                    }
+                  : {},
+              child: TextField(
+                controller: search,
+                focusNode: _searchFocus,
+                onChanged: s.search,
+                textInputAction: TextInputAction.search,
+                onSubmitted: widget.tv ? (_) => _tvSearchSubmitted() : null,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: 'Channels, categories, programs',
+                  helperText: widget.tv
+                      ? 'OK to type · Down for results · Up for navigation'
+                      : null,
+                ),
               ),
             ),
           ),
@@ -602,12 +812,14 @@ class _LiveShellState extends State<LiveShell> {
         (widget.tv ? 100.0 : 84.0) *
         math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14);
     final favorites = s.store.favorites;
+    _channelExtent = rowHeight + 6 + (showPrograms ? 120 : 0);
     return StableChannelList(
       key: PageStorageKey(
         '${s.provider.accountId}:${s.section}:${s.category}:${s.selectedList}',
       ),
       extent: rowHeight + 6 + (showPrograms ? 120 : 0),
       count: visible.length,
+      onController: (value) => _channelScroll = value,
       initialIndex: math.max(
         0,
         visible.indexWhere((c) => c.id == s.rememberedChannelId),
@@ -621,7 +833,61 @@ class _LiveShellState extends State<LiveShell> {
             .firstOrNull;
         final playing = p.channel?.id == c.id;
         final selected = playing || s.rememberedChannelId == c.id;
-        return Padding(
+        Widget tile(FocusNode? focus) => ListTile(
+          focusNode: focus,
+          onFocusChange: (focused) {
+            if (focused) focusedChannel[s.section] = c.id;
+          },
+          autofocus:
+              !widget.tv &&
+              (focusedChannel[s.section] ?? s.rememberedChannelId) == c.id,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 6,
+          ),
+          minVerticalPadding: widget.tv ? 18 : 6,
+          leading: ChannelLogo(
+            channel: c,
+            artwork: artwork,
+            allowHttp:
+                s.provider is XtreamProvider &&
+                (s.provider as XtreamProvider).account.allowHttp,
+          ),
+          title: Text(
+            c.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          subtitle: Text(
+            '${playing ? '${playbackLabel(p.phase)} · ' : ''}${current?.title ?? s.guideLabel(c)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          // Documented explicit row activation is the only browsing tune path.
+          onTap: () => run(() => s.watch(c)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Add ${c.name} to lists',
+                onPressed: () => _membership(c),
+                icon: const Icon(Icons.playlist_add),
+              ),
+              IconButton(
+                tooltip: favorites.contains(c.id)
+                    ? 'Remove favorite ${c.name}'
+                    : 'Favorite ${c.name}',
+                onPressed: () => run(() => s.favorite(c)),
+                icon: Icon(
+                  favorites.contains(c.id) ? Icons.star : Icons.star_border,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+        );
+        Widget card(FocusNode? focus) => Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -635,69 +901,24 @@ class _LiveShellState extends State<LiveShell> {
             ),
             child: Column(
               children: [
-                SizedBox(
-                  height: rowHeight,
-                  child: ListTile(
-                    onFocusChange: (focused) {
-                      if (focused) focusedChannel[s.section] = c.id;
-                    },
-                    autofocus:
-                        (focusedChannel[s.section] ?? s.rememberedChannelId) ==
-                        c.id,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    minVerticalPadding: widget.tv ? 18 : 6,
-                    leading: ChannelLogo(
-                      channel: c,
-                      artwork: artwork,
-                      allowHttp:
-                          s.provider is XtreamProvider &&
-                          (s.provider as XtreamProvider).account.allowHttp,
-                    ),
-                    title: Text(
-                      c.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    subtitle: Text(
-                      '${playing ? '${playbackLabel(p.phase)} · ' : ''}${current?.title ?? s.guideLabel(c)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    // Documented explicit row activation is the only browsing tune path.
-                    onTap: () => run(() => s.watch(c)),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Add ${c.name} to lists',
-                          onPressed: () => _membership(c),
-                          icon: const Icon(Icons.playlist_add),
-                        ),
-                        IconButton(
-                          tooltip: favorites.contains(c.id)
-                              ? 'Remove favorite ${c.name}'
-                              : 'Favorite ${c.name}',
-                          onPressed: () => run(() => s.favorite(c)),
-                          icon: Icon(
-                            favorites.contains(c.id)
-                                ? Icons.star
-                                : Icons.star_border,
-                            color: accent,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                SizedBox(height: rowHeight, child: tile(focus)),
                 if (showPrograms) _programs(c, programs),
               ],
             ),
           ),
         );
+        return widget.tv
+            ? TvChannelFocus(
+                key: ValueKey(c.id),
+                id: c.id,
+                color: accent,
+                radius: palette.cornerRadius,
+                register: _registerTvRow,
+                move: (delta) => _moveTvChannel(c.id, delta),
+                leave: _focusTvNavigation,
+                builder: card,
+              )
+            : card(null);
       },
     );
   }
@@ -851,15 +1072,27 @@ class _LiveShellState extends State<LiveShell> {
               onPressed: () => run(p.toggleMute),
               icon: Icon(p.muted ? Icons.volume_off : Icons.volume_up),
             ),
-            SizedBox(
-              width: 100,
-              child: Slider(
-                semanticFormatterCallback: (v) => 'Volume ${v.round()} percent',
+            if (widget.tv)
+              TvValueStepper(
+                label: 'Volume',
                 value: p.volume,
+                min: 0,
                 max: 100,
+                step: 5,
+                suffix: '%',
                 onChanged: (v) => run(() => p.setVolume(v)),
+              )
+            else
+              SizedBox(
+                width: 100,
+                child: Slider(
+                  semanticFormatterCallback: (v) =>
+                      'Volume ${v.round()} percent',
+                  value: p.volume,
+                  max: 100,
+                  onChanged: (v) => run(() => p.setVolume(v)),
+                ),
               ),
-            ),
             if (p.channel != null)
               IconButton(
                 tooltip: s.store.favorites.contains(p.channel!.id)
@@ -1247,8 +1480,9 @@ class _LiveShellState extends State<LiveShell> {
     var http = false, saving = false;
     var format = 'ts';
     String? error;
-    await showDialog<void>(
+    await showManagedDialog<void>(
       context: context,
+      controllers: [url, username, password],
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: const Text('Connect your provider'),
@@ -1260,6 +1494,7 @@ class _LiveShellState extends State<LiveShell> {
                 children: [
                   TextField(
                     controller: url,
+                    autofocus: widget.tv,
                     decoration: const InputDecoration(
                       labelText: 'Server URL',
                       hintText: 'https://tv.example.invalid/prefix',
@@ -1344,16 +1579,14 @@ class _LiveShellState extends State<LiveShell> {
         ),
       ),
     );
-    url.dispose();
-    username.dispose();
-    password.dispose();
   }
 
   Future<void> _sourceUrl() async {
     final name = TextEditingController(), location = TextEditingController();
     var http = false;
-    await showDialog<void>(
+    await showManagedDialog<void>(
       context: context,
+      controllers: [name, location],
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: const Text('Add XMLTV URL'),
@@ -1415,15 +1648,14 @@ class _LiveShellState extends State<LiveShell> {
         ),
       ),
     );
-    name.dispose();
-    location.dispose();
   }
 
   Future<void> _editSource(String id, Map<String, dynamic> config) async {
     final name = TextEditingController(text: '${config['name']}');
     var hours = config['hours'] as int? ?? 24;
-    await showDialog<void>(
+    await showManagedDialog<void>(
       context: context,
+      controllers: [name],
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: const Text('Guide settings'),
@@ -1467,7 +1699,6 @@ class _LiveShellState extends State<LiveShell> {
         ),
       ),
     );
-    name.dispose();
   }
 
   Future<void> _chooseMapping() => showDialog<void>(

@@ -1,5 +1,13 @@
 # Verification record — 2026-11-29
 
+## 0.1.6 Windows distribution and Android TV focus
+
+The user reported `MSVCP140D.dll` missing on Windows 11 and remote focus getting stuck on a Xiaomi TV. The Windows package was a Debug build; its developer-host launch was insufficient portability evidence. Previous Debug download links are withdrawn. The corrected bundle builds in Release configuration and installs the compiler's redistributable runtime beside the executable. Every native binary is audited (normal/delay imports, x64, complete app-local dependencies, no Debug CRT); actual loaded runtime paths are checked during launch. The exact Release diagnostic build retains environment-token and demo-only screenshot guards, and ordinary Release builds disable the probe by default.
+
+TV fixes remove closed content-scope boundaries and disabled-player focus targets, add bounded virtual-row focus/scrolling with a visible outline, restore useful content focus after navigation/full-screen, support D-pad escape from editable fields, replace TV sliders with explicit value actions and retain form controllers until dialog widgets unmount. Three pointer-free cases exercise 1000 channels/60 row moves with metadata refresh, navigation/selection/full-screen return, Search/credential fields/Back, and volume controls. CI additionally runs those cases inside the Android TV engine. Physical Xiaomi hardware remains unavailable; this is not a claim of physical-device verification.
+
+Local formatting/analyzer, **66 Dart unit/widget tests** and **13 Python tests** passed; the final focused three-case TV suite also passed after disabling row autofocus so metadata cannot steal navigation focus. Platform package results and download links are pending for this source.
+
 ## 0.1.5 player activity and search refresh
 
 [Run 46250669324](https://github.com/totte94l/CJNIPTV/actions/runs/46250669324) tests application source **`a1870e2da44ddc11eef7a336b3cbd23bba24df34`**, version **0.1.5+8**. Local and CI formatting/analyzer, **63 Dart unit/widget cases** and **7 Python checks** passed. New regressions exercise hover across video/toolbar boundaries, channel-label visibility, three-second idle/reset behavior on desktop and remote layouts, consumed slider keys, held/cancelled gestures, focus preservation outside the player and one video lifetime. Search cases block workers during provider guide batches and mapping invalidations to prove retained matches/no spinner, bounded/coalesced concurrency, query-race rejection, failure retention and newly arriving programme matches. Native tests additionally wait through the real idle timeout and restore controls with a key while checking stream/session/decoded audio/video continuity. Final results for this source:

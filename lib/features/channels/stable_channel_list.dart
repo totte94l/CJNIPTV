@@ -9,7 +9,9 @@ class StableChannelList extends StatefulWidget {
     required this.extent,
     required this.itemBuilder,
     this.initialIndex = 0,
+    this.onController,
   });
+  final ValueChanged<ScrollController>? onController;
   final int initialIndex;
   final int count;
   final double extent;
@@ -22,6 +24,12 @@ class _StableChannelListState extends State<StableChannelList> {
   late final _controller = ScrollController(
     initialScrollOffset: widget.initialIndex * widget.extent,
   );
+  @override
+  void initState() {
+    super.initState();
+    widget.onController?.call(_controller);
+  }
+
   @override
   void dispose() {
     _controller.dispose();

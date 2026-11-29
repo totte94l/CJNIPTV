@@ -1,3 +1,5 @@
+import '../../app/managed_dialog.dart';
+import '../../app/tv_value_stepper.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_selector/file_selector.dart';
@@ -90,24 +92,21 @@ class ThemeSettings extends StatelessWidget {
   });
   Future<void> _paste(BuildContext context) async {
     final text = TextEditingController();
-    try {
-      final result = await showDialog<ThemeDefinition>(
+    final result = await showManagedDialog<ThemeDefinition>(
+      context: context,
+      controllers: [text],
+      builder: (context) => _PasteTheme(controller: text),
+    );
+    if (result != null && context.mounted)
+      await showDialog<void>(
         context: context,
-        builder: (context) => _PasteTheme(controller: text),
+        builder: (_) => ThemeEditor(
+          controller: controller,
+          initial: result,
+          tv: tv,
+          imported: true,
+        ),
       );
-      if (result != null && context.mounted)
-        await showDialog<void>(
-          context: context,
-          builder: (_) => ThemeEditor(
-            controller: controller,
-            initial: result,
-            tv: tv,
-            imported: true,
-          ),
-        );
-    } finally {
-      text.dispose();
-    }
   }
 
   Future<void> _export(BuildContext context, ThemeDefinition definition) =>
@@ -552,20 +551,35 @@ class _ThemeEditorState extends State<ThemeEditor> {
                 },
               ),
             Text('Corner roundness · ${_radius.round()}'),
-            Slider(
-              semanticFormatterCallback: (value) =>
-                  'Corner roundness ${value.round()}',
-              value: _radius,
-              min: 0,
-              max: 24,
-              divisions: 24,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() {
-                      _radius = value;
-                      _validate();
-                    }),
-            ),
+            if (widget.tv)
+              TvValueStepper(
+                label: 'Corner roundness',
+                value: _radius,
+                min: 0,
+                max: 24,
+                step: 1,
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() {
+                        _radius = value;
+                        _validate();
+                      }),
+              )
+            else
+              Slider(
+                semanticFormatterCallback: (value) =>
+                    'Corner roundness ${value.round()}',
+                value: _radius,
+                min: 0,
+                max: 24,
+                divisions: 24,
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() {
+                        _radius = value;
+                        _validate();
+                      }),
+              ),
             const Text(
               'Text, accents and notices require 4.5:1 contrast on every surface. Borders require 3:1.',
             ),

@@ -37,6 +37,9 @@ class _PlayerChromeState extends State<PlayerChrome> {
     if (widget.fullScreen) {
       _visible = true;
       _arm();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _visible && widget.enabled) _firstControl.requestFocus();
+      });
     }
   }
 
@@ -52,7 +55,7 @@ class _PlayerChromeState extends State<PlayerChrome> {
       if (widget.enabled && widget.fullScreen && !_surface.hasFocus) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && widget.fullScreen && widget.enabled)
-            _surface.requestFocus();
+            _firstControl.requestFocus();
         });
       }
     }
@@ -118,10 +121,11 @@ class _PlayerChromeState extends State<PlayerChrome> {
         event.logicalKey == LogicalKeyboardKey.goBack)
       return KeyEventResult.ignored;
     final hidden = !_visible;
+    final enterControls = hidden || _surface.hasPrimaryFocus;
     _keyboard = true;
     _touch = false;
-    _show(focusControls: hidden);
-    return hidden ? KeyEventResult.handled : KeyEventResult.ignored;
+    _show(focusControls: enterControls);
+    return enterControls ? KeyEventResult.handled : KeyEventResult.ignored;
   }
 
   @override
@@ -136,11 +140,15 @@ class _PlayerChromeState extends State<PlayerChrome> {
   @override
   Widget build(BuildContext context) => Focus(
     key: const ValueKey('player-interaction'),
-    autofocus: widget.fullScreen,
+    autofocus: false,
+    canRequestFocus: widget.enabled,
+    skipTraversal: !widget.enabled || _visible,
+    descendantsAreFocusable: widget.enabled,
     focusNode: _surface,
     onKeyEvent: _key,
     onFocusChange: (focused) {
-      if (focused && !_visible && !_ignoreFocusReveal) _show();
+      if (focused && !_visible && !_ignoreFocusReveal)
+        _show(focusControls: true);
       if (!focused && !widget.tv && !widget.fullScreen && !_hover) _hide();
     },
     child: Semantics(

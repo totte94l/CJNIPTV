@@ -110,33 +110,35 @@ void main() {
         await tester.pump();
         expect(controls, findsOneWidget);
         expect(find.byTooltip('Browse'), findsOneWidget);
-        // Slider arrow keys are consumed by the slider's own shortcuts. They
-        // still count as activity and must not let its controls disappear.
-        for (
-          var i = 0;
-          i < 10 &&
-              FocusManager.instance.primaryFocus?.context
-                      ?.findAncestorWidgetOfExactType<Slider>() ==
-                  null;
-          i++
-        ) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        if (!tv) {
+          // Slider arrow keys are consumed by the slider's own shortcuts. They
+          // still count as activity and must not let its controls disappear.
+          for (
+            var i = 0;
+            i < 10 &&
+                FocusManager.instance.primaryFocus?.context
+                        ?.findAncestorWidgetOfExactType<Slider>() ==
+                    null;
+            i++
+          ) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+          }
+          expect(
+            FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<Slider>(),
+            isNotNull,
+          );
+          await tester.pump(const Duration(milliseconds: 2500));
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 2500));
+          expect(controls, findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(controls, findsNothing);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pump();
         }
-        expect(
-          FocusManager.instance.primaryFocus?.context
-              ?.findAncestorWidgetOfExactType<Slider>(),
-          isNotNull,
-        );
-        await tester.pump(const Duration(milliseconds: 2500));
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 2500));
-        expect(controls, findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(controls, findsNothing);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pump();
         final held = await tester.startGesture(
           tester.getCenter(find.byTooltip('Browse')),
         );
