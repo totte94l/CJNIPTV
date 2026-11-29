@@ -1,0 +1,199 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - run: python3 tool/bootstrap.py
+      - run: python3 -m unittest discover -s tool -p 'test_*.py' -v
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test integration_test tool
+      - run: flutter analyze
+      - run: flutter test --coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          cache: true
+      - run: python3 tool/bootstrap.py
+      - run: flutter pub get
+      - id: build
+        run: flutter build apk --debug --dart-define=TV=true
+      - run: python3 tool/verify_tv_apk.py build/app/outputs/flutter-apk/app-debug.apk
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: bash tool/generate_test_media.sh "$RUNNER_TEMP/cjn-test.mp4"
+      - name: Serve synthetic native fixture
+        run: python3 -m http.server 8765 --bind 0.0.0.0 --directory "$RUNNER_TEMP" > "$RUNNER_TEMP/media-server.log" 2>&1 &
+      - name: Enable emulator KVM access
+        run: |
+          if [ ! -c /dev/kvm ]; then
+            echo "::error::Android TV native verification requires a KVM-capable runner."
+            exit 1
+          fi
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+      - name: Start API 36 TV emulator and wait for input services
+        run: |
+          sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/cjn-tv-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          set +o pipefail
+          yes | "$sdk_tools/sdkmanager" --licenses > /dev/null
+          set -o pipefail
+          "$sdk_tools/sdkmanager" --install platform-tools emulator 'system-images;android-36;android-tv;x86_64'
+          "$sdk_tools/avdmanager" create avd --force --name cjn-ci-tv --package 'system-images;android-36;android-tv;x86_64' --device tv_1080p <<< no
+          "$ANDROID_HOME/emulator/emulator" -avd cjn-ci-tv -port 5554 -cores 2 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > "$RUNNER_TEMP/tv-emulator.log" 2>&1 &
+          tv_emulator_pid=$!
+          if ! python3 tool/wait_android_tv.py emulator-5554 --emulator-pid "$tv_emulator_pid"; then
+            tail -80 "$RUNNER_TEMP/tv-emulator.log"
+            exit 1
+          fi
+      - name: Verify TV remote, mock flow, native media and credential restart
+        run: |
+          flutter test integration_test/tv_remote_test.dart -d emulator-5554 --dart-define=TV=true
+          flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
+          flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
+          python3 tool/run_native_check.py emulator-5554 "$RUNNER_TEMP/cjn-test.mp4" --live-hls
+          python3 tool/run_secure_storage_check.py emulator-5554
+      - name: Stop the CI TV emulator
+        if: always()
+        run: '"$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true'
+      - name: Restore application entrypoint for Android artifact
+        id: product
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        run: |
+          flutter build apk --debug --dart-define=TV=true --target=lib/main.dart
+          python3 tool/verify_tv_apk.py build/app/outputs/flutter-apk/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.product.conclusion == 'success' }}
+        with:
+          name: android-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          cache: true
+      - run: python tool/bootstrap.py
+      - run: flutter pub get
+      - id: build
+        run: flutter build ${{ matrix.target }} --debug
+      - run: flutter test integration_test/mock_flow_test.dart -d ${{ matrix.target }} --verbose
+      - name: Verify credentials across process restart
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        run: python tool/run_secure_storage_check.py ${{ matrix.target }}
+      - name: Install FFmpeg on Windows
+        id: windowsffmpeg
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.conclusion == 'success' }}
+        run: choco install ffmpeg -y --no-progress
+      - name: Ensure FFmpeg on macOS
+        id: macffmpeg
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.build.conclusion == 'success' }}
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: Generate synthetic native fixture
+        id: media
+        if: ${{ !cancelled() && (steps.windowsffmpeg.conclusion == 'success' || steps.macffmpeg.conclusion == 'success') }}
+        shell: bash
+        run: bash tool/generate_test_media.sh "$RUNNER_TEMP/cjn-test.mp4"
+      - name: Verify native decoder continuity
+        if: ${{ !cancelled() && steps.media.conclusion == 'success' }}
+        shell: bash
+        run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4"
+      - name: Verify live HLS continuity
+        if: ${{ !cancelled() && steps.media.conclusion == 'success' }}
+        shell: bash
+        run: python tool/run_native_check.py ${{ matrix.target }} "$RUNNER_TEMP/cjn-test.mp4" --live-hls
+      - name: Collect macOS startup diagnostics
+        if: failure() && runner.os == 'macOS'
+        run: |
+          codesign -d --entitlements :- build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
+          codesign --verify --deep --strict --verbose=2 build/macos/Build/Products/Debug/cjn_iptv.app 2>&1 || true
+          log show --last 3m --style compact --predicate 'process == "cjn_iptv" AND (eventMessage CONTAINS "VideoOutput:" OR eventMessage CONTAINS "MPVHelpers:" OR eventMessage CONTAINS "CGL" OR eventMessage CONTAINS "OpenGL")' || true
+          python3 tool/macos_crash_summary.py
+      - name: Collect Windows audio diagnostics
+        if: failure() && runner.os == 'Windows'
+        run: |
+          $devices = @(Get-CimInstance Win32_SoundDevice)
+          Write-Output "Sound device count: $($devices.Count)"
+          Get-Service Audiosrv,AudioEndpointBuilder | Select-Object Name,Status
+      - name: Restore application entrypoint for desktop artifact
+        id: product
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.target }}" = windows ]; then
+            flutter build windows --release --dart-define=CJN_PACKAGE_PROBE=true --target=lib/main.dart
+          else
+            flutter build macos --debug --target=lib/main.dart
+          fi
+      - name: Verify Windows Release dependency closure without developer runtime fallback
+        id: windowspackage
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' }}
+        run: python tool/verify_windows_bundle.py build/windows/x64/runner/Release --output build/windows/x64/runner/Release/WINDOWS-PACKAGE.json
+      - name: Archive macOS app with executable modes and framework symlinks
+        id: archive
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.product.conclusion == 'success' }}
+        run: tar -czf "$RUNNER_TEMP/cjn-macos-debug.tar.gz" -C build/macos/Build/Products/Debug cjn_iptv.app
+      - name: Launch the packaged Mac app and verify its actual first screen
+        id: macstartup
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.archive.conclusion == 'success' }}
+        run: python3 tool/smoke_desktop_app.py macos "$RUNNER_TEMP/cjn-macos-debug.tar.gz" --output "$RUNNER_TEMP/startup-proof"
+      - name: Launch the packaged Windows app and verify its actual first screen
+        id: windowsstartup
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.windowspackage.conclusion == 'success' }}
+        shell: bash
+        run: python tool/smoke_desktop_app.py windows build/windows/x64/runner/Release/cjn_iptv.exe --output "$RUNNER_TEMP/startup-proof"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.target }}-startup-proof
+          path: ${{ runner.temp }}/startup-proof/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.product.conclusion == 'success' && steps.windowsstartup.conclusion == 'success' }}
+        with:
+          name: windows-release-x64
+          path: build/windows/x64/runner/Release/
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.archive.conclusion == 'success' && steps.macstartup.conclusion == 'success' }}
+        with:
+          name: macos-debug
+          path: ${{ runner.temp }}/cjn-macos-debug.tar.gz

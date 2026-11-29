@@ -1,0 +1,18 @@
+{
+  "format": "cjn-theme",
+  "version": 1,
+  "name": "Cinema Mint",
+  "brightness": "dark",
+  "cornerRadius": 18,
+  "colors": {
+    "background": "#0B1018",
+    "surface": "#141C28",
+    "panel": "#0F1722",
+    "row": "#172130",
+    "accent": "#B6F2D6",
+    "text": "#F4F7FA",
+    "muted": "#B6C0CD",
+    "outline": "#75859B",
+    "warning": "#FFD080"
+  }
+}

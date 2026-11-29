@@ -18,7 +18,7 @@ Deliver working implementations for:
 - External XMLTV imports, source management, and channel mapping.
 - Channel browsing, favorites, search, and an electronic program guide.
 - Live playback that continues while the user browses any of those areas.
-- TV overlays, desktop split views, and an in-app mini-player as appropriate to available space.
+- TV overlays, desktop split views, and a stacked full-width player above browsing in compact desktop windows. The user removed the mini-player on 2026-11-29.
 - Persistent settings, favorites, mappings, and securely stored credentials.
 - Useful loading, empty, offline, expired-account, and failure states.
 - Automated tests with mocks, continuous integration, and documented setup and verification.
@@ -30,7 +30,7 @@ Live television is the core milestone. Do not silently add VOD, series, recordin
 **Browsing must never stop, restart, replace, or mute the current live stream. Only an explicit playback action may change the selected channel.**
 
 1. A long-lived application-level playback coordinator owns the active playback session. Routes, lists, cards, and EPG widgets do not own or dispose it.
-2. Keep one active live playback session. Reuse it across full-screen, overlay, split-view, and mini-player presentations. Avoid mounting a second decoder or opening a second stream during presentation changes.
+2. Keep one active live playback session. Reuse it across full-screen, overlay, split-view, and compact stacked presentations. Avoid mounting a second decoder or opening a second stream during presentation changes.
 3. Changing focus, hovering a card, scrolling, selecting a category, opening favorites, typing a search, highlighting an EPG program, and changing navigation routes must not tune a channel.
 4. Selecting a channel through a deliberate Play/Watch action or an explicitly documented channel-row activation tunes it. Future EPG entries open details; they must not silently tune or schedule anything.
 5. Preserve the current stream, audio, volume, mute state, selected channel, and playback position/session identity through in-app navigation and window resizing.
@@ -52,17 +52,17 @@ Design for a television viewed at a distance and operated with a directional rem
 - Provide obvious focus, predictable directional movement, sensible initial focus, and focus restoration when returning from details or closing overlays.
 - Avoid focus traps, pointer-only actions, hover dependencies, and mandatory text entry where a remote-friendly alternative exists.
 - Support Back to close the topmost dialog/overlay first, then navigate. Opening or closing browsing must preserve playback. Root exit must follow platform conventions and must not happen accidentally from an ordinary overlay dismissal.
-- Keep lists efficient and remember their scroll/focus positions.
+- Keep lists efficient and remember their scroll/focus positions. D-pad focus must cross virtual-row boundaries and escape content panels; disabled/hidden player surfaces must not capture browsing focus. Forms and value controls must be escapable using arrows/OK/Back without requiring Tab.
 - Use an overlay or side panel to browse favorites, channels, search, and EPG while video and audio continue. Maintain enough video visibility to understand what is playing.
-- Full-screen playback controls must be discoverable, readable, and dismissible; auto-hide must not steal focus during interaction.
+- Full-screen playback controls and the top-left channel label hide together after three idle seconds. Mouse, keyboard and remote activity reveals/resets them; active held gestures must not be interrupted. Keep keyboard/remote/screen-reader access when hidden, and do not steal focus from browsing or dialogs. Desktop controls outside full-screen follow player hover or keyboard interaction.
 
 ### Windows and macOS
 
 Use an adaptive, compact desktop layout rather than enlarging the TV interface. Prioritize mouse, keyboard, scroll wheel, window resizing, and information density.
 
 - Provide a compact sidebar, efficient channel rows, usable search, and a resizable or responsive EPG/content region.
-- Support split-view browsing alongside live video where space allows, and an in-app mini-player at smaller sizes or when navigating away from the player page.
-- Keep the mini-player visible and controllable without obstructing primary navigation. Provide expand, mute/volume, and stop controls with accessible names.
+- Support split-view browsing alongside live video where space allows, and a stacked player above browsing at smaller window sizes. Do not reintroduce the removed mini-player.
+- Keep the stacked player visible and controllable without obstructing primary navigation. Provide full-screen, mute/volume, list membership and stop controls with accessible names.
 - Support keyboard navigation, visible keyboard focus, Enter to activate, and Escape to dismiss the topmost transient surface. Document any additional shortcuts and avoid conflicts with text entry and operating-system shortcuts.
 - Preserve playback when resizing, maximizing, changing layout breakpoints, or switching presentation modes.
 - Respect platform window behavior, safe areas, scaling, and accessibility settings.
@@ -121,7 +121,7 @@ Support provider EPG and external XMLTV sources as first-class inputs to a commo
 
 Favorites must be easy to add/remove from channel browsing and playback context, persist across restart, and remain scoped to the correct account. Provider refresh must not erase favorites or user mappings. Retain identifiable unavailable channels with a clear status or apply a documented reconciliation rule.
 
-Search must find channels by name and category and support guide/program search when guide data is present. Debounce expensive work, cancel stale requests, and preserve navigation and playback. Search results must distinguish channel activation from program details.
+Search must find channels by name and category and support guide/program search when guide data is present. Debounce expensive work, cancel stale requests, and preserve navigation and playback. Search results must distinguish channel activation from program details. Background guide/mapping updates must retain visible results and scroll/focus while refreshing without a recurring searching/empty-list flash. Coalesce work and reject stale completions from changed queries.
 
 Use a local database or structured persistent store with schema versioning and migrations. Separate credentials from ordinary settings/cache data. Store favorites, mappings, preferences, source configuration, and cache metadata with stable keys. Make data refresh and migrations recoverable, and test them without real user data.
 
@@ -200,7 +200,7 @@ Provide a CI pipeline with formatting verification, static analysis, unit/widget
 
 - Use a pinned documented Flutter toolchain and cache dependencies safely.
 - Build the Android TV application and verify TV launcher configuration, directional navigation, and relevant manifest/device requirements.
-- Build Windows on Windows and macOS on macOS; check native media dependencies and packaging resources.
+- Build Windows on Windows and macOS on macOS; check native media dependencies and packaging resources. Windows downloads must use Release configuration and app-local redistributable C++ runtimes, with no debug CRT imports. Check the actual loaded runtime paths as well as startup on the developer host; do not publish the Debug runner as a portable download.
 - Keep signing/notarization credentials in protected CI secrets, never in the repository. Pull-request checks must work without production secrets.
 - Publish test reports and permitted build artifacts where supported. Do not silently skip required platform jobs.
 - If a runner, hardware device, or signing capability is unavailable, preserve the configuration and report that check as unverified, with exact reproduction steps.
@@ -214,7 +214,7 @@ Keep `README.md` at the repository root and make it useful to someone who has no
 - Product scope, supported platforms, architecture overview, and the playback ownership contract.
 - Exact development prerequisites, pinned SDK, setup, mock-mode launch, and platform build/run instructions.
 - Xtream account setup, XMLTV source import, channel mapping, source precedence, time-zone behavior, and refresh/cache rules.
-- TV controls, desktop interactions/shortcuts, mini-player behavior, and accessibility expectations.
+- TV controls, desktop interactions/shortcuts, compact player behavior, and accessibility expectations.
 - Tests, CI, local native playback verification, troubleshooting, known limitations, and dependency/license notes.
 - Configuration examples containing only obviously synthetic values.
 
@@ -231,7 +231,7 @@ The work is complete only when the following are demonstrated or explicitly repo
 | Playback | Explicit channel selection starts the intended stream; bounded recovery and actionable failures work. |
 | Continuous browsing | While live media plays, the user can browse channels, favorites, search, and EPG without a new stream open, decoder reset, audio gap caused by navigation, or loss of playback state. |
 | Intentional tuning | Focus, hover, scroll, category changes, search input, and guide highlighting never change the active channel. |
-| Presentation | Full-screen, TV overlay, desktop split view, and in-app mini-player transitions preserve the same playback session. |
+| Presentation | Full-screen, TV overlay, desktop split view, and compact stacked transitions preserve the same playback session. |
 | TV usability | Required tasks are possible using only a directional remote; focus is visible and restored; Back closes surfaces predictably. |
 | Desktop usability | Compact adaptive layouts support mouse, keyboard, scrolling, and resizing without playback interruption. |
 | Visual quality | Consistent premium styling, readable hierarchy, accessible states, and useful artwork/loading fallbacks are present. |
