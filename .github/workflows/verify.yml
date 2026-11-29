@@ -56,19 +56,26 @@ jobs:
           fi
           sudo chown "$USER" /dev/kvm
           sudo chmod u+rw /dev/kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          target: android-tv
-          arch: x86_64
-          profile: tv_1080p
-          disable-linux-hw-accel: false
-          script: |
-            flutter test integration_test/tv_remote_test.dart -d emulator-5554 --dart-define=TV=true
-            flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
-            flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
-            python3 tool/run_native_check.py emulator-5554 "$RUNNER_TEMP/cjn-test.mp4" --live-hls
-            python3 tool/run_secure_storage_check.py emulator-5554
+      - name: Start API 36 TV emulator and wait for input services
+        run: |
+          sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          set +o pipefail
+          yes | "$sdk_tools/sdkmanager" --licenses > /dev/null
+          set -o pipefail
+          "$sdk_tools/sdkmanager" --install platform-tools emulator 'system-images;android-36;android-tv;x86_64'
+          "$sdk_tools/avdmanager" create avd --force --name cjn-ci-tv --package 'system-images;android-36;android-tv;x86_64' --device tv_1080p <<< no
+          "$ANDROID_HOME/emulator/emulator" -avd cjn-ci-tv -port 5554 -cores 2 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > "$RUNNER_TEMP/tv-emulator.log" 2>&1 &
+          python3 tool/wait_android_tv.py emulator-5554
+      - name: Verify TV remote, mock flow, native media and credential restart
+        run: |
+          flutter test integration_test/tv_remote_test.dart -d emulator-5554 --dart-define=TV=true
+          flutter test integration_test/mock_flow_test.dart -d emulator-5554 --dart-define=TV=true
+          flutter test integration_test/native_continuity_test.dart -d emulator-5554 --dart-define=TV=true --dart-define=TEST_MEDIA=http://10.0.2.2:8765/cjn-test.mp4
+          python3 tool/run_native_check.py emulator-5554 "$RUNNER_TEMP/cjn-test.mp4" --live-hls
+          python3 tool/run_secure_storage_check.py emulator-5554
+      - name: Stop the CI TV emulator
+        if: always()
+        run: adb -s emulator-5554 emu kill || true
       - name: Restore application entrypoint for Android artifact
         id: product
         if: ${{ !cancelled() && steps.build.conclusion == 'success' }}

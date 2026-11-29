@@ -46,7 +46,7 @@ def bundle(root):
         (root / name).write_bytes(pe(['KERNEL32.dll']))
     (root / 'cjn_iptv.exe').write_bytes(pe(['flutter_windows.dll', 'MSVCP140.dll',
                                          'VCRUNTIME140.dll', 'api-ms-win-crt-runtime-l1-1-0.dll']))
-    (root / 'flutter_windows.dll').write_bytes(pe(['USER32.dll', 'VCRUNTIME140_1.dll']))
+    (root / 'flutter_windows.dll').write_bytes(pe(['USER32.dll', 'UIAutomationCore.dll', 'VCRUNTIME140_1.dll']))
     for name in ['data/app.so', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin']:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)

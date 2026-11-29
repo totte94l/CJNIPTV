@@ -53,6 +53,20 @@ Only run the matching host/device command. The macOS helper serves only the gene
 
 For a physical Android TV, use its Flutter device ID plus `--media-host=YOUR_PERMITTED_LAN_IP` with the HLS helper. Android serving binds the host interfaces to make the synthetic fixture reachable; desktop serving binds loopback. The server exposes only the generated fixture/segment names.
 
+## Physical TV remote regression
+
+The automated `integration_test/tv_remote_test.dart` uses only arrows, Select/OK and Back for app navigation (text simulates the system keyboard). It keeps the player mocked to isolate focus behavior; run the native media checks separately. Use a disposable TV installation for Flutter integration commands because test teardown removes its data. Installing the product APK for manual testing does not require clearing existing settings.
+
+On the reported Xiaomi TV, record the model, Android/Google TV version, app build and remote type, then repeat with its actual remote:
+
+1. Open Channels and move down at least 60 rows, including held/repeated Down. Move up again, then Left to navigation. Focus must remain visibly outlined and the stream must stay unchanged until OK selects a row.
+2. Open an empty Favorites view and return to Channels. Open a curated list and return to navigation after scrolling. Background guide updates must not pull focus away from navigation or the current row.
+3. Open Search, type with the TV keyboard, dismiss the keyboard and press Down to reach results; Left must return to navigation. Up/Down must also leave account fields without needing Tab.
+4. Select a channel, open/close browsing with Back, wait for full-screen controls to hide, press OK to reveal them and activate Browse. The prior channel row must be reachable again. Dismiss account/source dialogs with Back and continue navigating.
+5. Enter volume controls, change the value with OK on minus/plus, then move Right to the next action. Repeat at minimum/maximum volume. Try the theme editor's roundness actions too.
+
+Repeat while live media and EPG updates are active. Record the last reachable item and exact key sequence if focus sticks. Emulator focus tests cannot establish Xiaomi firmware/remote behavior, and decoded media assertions cannot establish audible output.
+
 ## Human-observed continuity
 
 Launch the same source in the app. Record OS/device/GPU, SDK/resolved package lock, release/debug mode, fixture checksum, stream format and hardware decoding status if available. Capture screen and system audio with platform tools, keeping credentials absent. Verify:

@@ -24,7 +24,7 @@ iphlpapi kernel32 kernelbase ksuser mf mfcore mfplat mfreadwrite mfsensorgroup
 mfuuid mmdevapi mpr msacm32 msasn1 msdmo msimg32 msvcrt msvcp_win msvfw32 mswsock
 ncrypt netapi32 normaliz nsi ntdll ole32 oleacc oleaut32 opengl32 pdh powrprof
 propsys psapi rasapi32 rasman rpcrt4 rtworkq secur32 setupapi shcore shell32
-shlwapi srvcli sspicli strmiids ucrtbase urlmon user32 userenv usp10 uxtheme
+shlwapi srvcli sspicli strmiids ucrtbase uiautomationcore urlmon user32 userenv usp10 uxtheme
 version wbemcomn wer wevtapi win32u windowscodecs winhttp wininet winmm
 winmmbase winspool wintrust winusb wkscli wldap32 wldp ws2_32 wsock32
 wtsapi32 audioses audioclient'''.lower().split())
