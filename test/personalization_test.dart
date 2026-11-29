@@ -186,6 +186,7 @@ void main() {
         reason:
             'Fresh guide, including empty results, survives a real disk reload.',
       );
+      expect(next.guide(next.channels.first).single.title, 'Synthetic show');
       now = now.add(const Duration(hours: 7));
       await next.refreshProviderGuide();
       expect(requests, hasLength(8));

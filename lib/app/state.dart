@@ -509,8 +509,8 @@ class AppState extends ChangeNotifier {
     guideCompleted = 0;
     guideTotal = list.length;
     for (final c in list) {
-      // Load cached programs before deciding freshness; failed refreshes retain them.
-      guide(c);
+      // Freshness uses small metadata only. Decode cached programmes lazily
+      // for visible rows/search rather than hydrating a large catalogue here.
       if (_guideDue(c, force: force)) {
         guideStatus[c.id] = GuideStatus.queued;
         if (_curatedGuide.contains(c.id)) {
@@ -527,7 +527,7 @@ class AppState extends ChangeNotifier {
                       clock().toUtc().difference(guideUpdated(c)!) >=
                           const Duration(hours: 6)
             ? GuideStatus.stale
-            : (providerGuide[c.id]?.isNotEmpty ?? false)
+            : meta['status'] == 'ready'
             ? GuideStatus.ready
             : GuideStatus.empty;
         guideCompleted++;
