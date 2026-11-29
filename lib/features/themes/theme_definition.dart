@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../core/models.dart';
+import '../../app/typography.dart';
 
 enum ThemeRole {
   background,
@@ -214,19 +215,11 @@ class ThemeDefinition {
         );
     final base = ThemeData(
       useMaterial3: true,
+      fontFamily: 'Lato',
       brightness: brightness,
       colorScheme: scheme,
     );
-    final text =
-        (tv
-                ? base.textTheme.copyWith(
-                    bodyMedium: const TextStyle(fontSize: 18),
-                    bodySmall: const TextStyle(fontSize: 16),
-                    titleMedium: const TextStyle(fontSize: 22),
-                    labelLarge: const TextStyle(fontSize: 18),
-                  )
-                : base.textTheme)
-            .apply(bodyColor: t.text, displayColor: t.text);
+    final text = televisionTypography(tv: tv, text: t.text, muted: t.muted);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(t.cornerRadius),
     );

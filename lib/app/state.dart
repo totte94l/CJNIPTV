@@ -11,7 +11,7 @@ import '../features/playback/coordinator.dart';
 import '../features/search/search_index.dart';
 import '../features/themes/theme_controller.dart';
 
-enum GuideStatus { queued, loading, ready, empty, failed }
+enum GuideStatus { queued, loading, ready, empty, failed, stale }
 
 class AppState extends ChangeNotifier {
   AppState({
@@ -34,6 +34,10 @@ class AppState extends ChangeNotifier {
   final Map<String, List<Program>> providerGuide = {};
   final Map<String, GuideStatus> guideStatus = {};
   final _guideQueue = Queue<Channel>();
+  final _guideHighQueue = Queue<Channel>();
+  Set<String> _curatedGuide = {};
+  Future<void>? _guideJob;
+  int? _guideJobEpoch;
   final _guidePriority = <String>{};
   Timer? _guideUpdates;
   Timer? _guideSearch;
@@ -63,6 +67,7 @@ class AppState extends ChangeNotifier {
       }
       rethrow;
     }
+    _promoteCurated();
     _notify();
   }
 
@@ -76,14 +81,207 @@ class AppState extends ChangeNotifier {
       store.data[key] = previous;
       rethrow;
     }
-    if (selectedList == id) selectedList = null;
+    if (selectedList == id) {
+      selectedList = null;
+      _rememberView();
+    }
+    _promoteCurated();
     _notify();
   }
 
   void selectList(String? id) {
     selectedList = id;
     category = 'All';
+    _rememberView();
+    _promoteCurated();
     _notify();
+  }
+
+  // Store only account-scoped IDs and navigation; never media URLs or search text.
+  String? rememberedChannelId;
+  Timer? _viewTimer;
+  bool _viewDirty = false;
+  bool get playOnLaunch => store.data['playOnLaunch'] == true;
+  Channel? get resumeChannel =>
+      channels.where((c) => c.id == rememberedChannelId).firstOrNull;
+  void _restoreView() {
+    final view = store.data['view:${provider.accountId}'] as Map? ?? {};
+    final lastSection = view['section'];
+    section = const ['Channels', 'Favorites', 'Guide'].contains(lastSection)
+        ? lastSection as String
+        : 'Channels';
+    selectedList =
+        view['list'] is String && channelLists.containsKey(view['list'])
+        ? view['list'] as String
+        : null;
+    category = view['category'] as String? ?? 'All';
+    rememberedChannelId = view['channel'] as String?;
+  }
+
+  void _rememberView() {
+    final previous = store.data['view:${provider.accountId}'] as Map? ?? {};
+    store.data['view:${provider.accountId}'] = {
+      'section': const ['Channels', 'Favorites', 'Guide'].contains(section)
+          ? section
+          : previous['section'] ?? 'Channels',
+      'category': category,
+      'list': selectedList,
+      'channel': rememberedChannelId,
+    };
+    _viewDirty = true;
+    _viewTimer?.cancel();
+    _viewTimer = Timer(const Duration(milliseconds: 125), () async {
+      try {
+        await flushPreferences();
+      } catch (_) {
+        message = 'Your last view could not be saved. Check disk space.';
+        _notify();
+      }
+    });
+  }
+
+  Future<void> flushPreferences() async {
+    _viewTimer?.cancel();
+    if (!_viewDirty) return;
+    _viewDirty = false;
+    try {
+      await store.save();
+    } catch (_) {
+      _viewDirty = true;
+      rethrow;
+    }
+  }
+
+  Future<void> setPlayOnLaunch(bool enabled) async {
+    final previous = store.data['playOnLaunch'];
+    store.data['playOnLaunch'] = enabled;
+    try {
+      await store.save();
+    } catch (_) {
+      store.data['playOnLaunch'] = previous;
+      rethrow;
+    }
+    _notify();
+  }
+
+  Future<void> setChannelLists(
+    Channel c,
+    Set<String> selected, {
+    String? newListName,
+  }) async {
+    final key = 'lists:${provider.accountId}', previous = store.data[key];
+    final lists = channelLists;
+    for (final id in lists.keys.toList()) {
+      final members = listMembers(id);
+      if (selected.contains(id)) {
+        if (!members.contains(c.id)) members.add(c.id);
+      } else {
+        members.remove(c.id);
+      }
+      lists[id] = {'name': listName(id), 'channels': members};
+    }
+    if (newListName != null && newListName.trim().isNotEmpty) {
+      var id = 'list-${clock().microsecondsSinceEpoch}';
+      while (lists.containsKey(id)) {
+        id += '-new';
+      }
+      lists[id] = {
+        'name': newListName.trim(),
+        'channels': [c.id],
+      };
+    }
+    store.data[key] = lists;
+    try {
+      await store.save();
+    } catch (_) {
+      if (previous == null) {
+        store.data.remove(key);
+      } else {
+        store.data[key] = previous;
+      }
+      rethrow;
+    }
+    _promoteCurated();
+    _notify();
+  }
+
+  static const guideIntervals = [0, 1, 3, 6, 12, 24, 48];
+  int get providerGuideHours {
+    final value = store.data['providerGuideHours'];
+    return guideIntervals.contains(value) ? value as int : 6;
+  }
+
+  Future<void> setProviderGuideHours(int hours) async {
+    if (!guideIntervals.contains(hours))
+      throw const AppFailure('Choose a supported refresh interval.');
+    final previous = store.data['providerGuideHours'];
+    store.data['providerGuideHours'] = hours;
+    try {
+      await store.save();
+    } catch (_) {
+      store.data['providerGuideHours'] = previous;
+      rethrow;
+    }
+    _notify();
+    unawaited(refreshProviderGuide());
+  }
+
+  DateTime? guideUpdated(Channel c) => DateTime.tryParse(
+    '${(store.data['epg-meta:${c.id}'] as Map?)?['updated']}',
+  );
+  bool _guideDue(Channel c, {bool force = false}) {
+    if (force) return true;
+    if (providerGuideHours == 0) return false;
+    final meta = store.data['epg-meta:${c.id}'] as Map? ?? {};
+    final attempted = DateTime.tryParse('${meta['attempted']}');
+    if (meta['status'] == 'failed' &&
+        attempted != null &&
+        clock().toUtc().difference(attempted) < const Duration(minutes: 15))
+      return false;
+    final updated = guideUpdated(c);
+    return updated == null ||
+        clock().toUtc().difference(updated) >=
+            Duration(hours: providerGuideHours);
+  }
+
+  Set<String> get _curatedIds => {
+    if (playback.channel != null) playback.channel!.id,
+    if (rememberedChannelId != null) rememberedChannelId!,
+    if (selectedList != null) ...listMembers(selectedList!),
+    for (final id in channelLists.keys) ...listMembers(id),
+    ...store.favorites,
+  };
+  void _promoteCurated() {
+    _curatedGuide = _curatedIds;
+    final byId = {for (final c in channels) c.id: c};
+    for (final id in _curatedGuide) {
+      final c = byId[id];
+      if (c != null && guideStatus[id] == GuideStatus.queued)
+        _guideHighQueue.add(c);
+    }
+  }
+
+  Future<void> refreshProviderGuide({bool force = false}) {
+    if (_guideJob != null && _guideJobEpoch == _epoch) {
+      if (!force) return _guideJob!;
+      final epoch = _epoch;
+      return _guideJob!.then(
+        (_) => epoch == _epoch && _alive
+            ? refreshProviderGuide(force: true)
+            : Future<void>.value(),
+      );
+    }
+    if (!force &&
+        channels.isNotEmpty &&
+        channels.every((c) => guideStatus.containsKey(c.id) && !_guideDue(c)))
+      return Future<void>.value();
+    final epoch = _epoch;
+    _guideJobEpoch = epoch;
+    final job = _loadGuide(channels, provider, epoch, force: force);
+    _guideJob = job;
+    return job.whenComplete(() {
+      if (_guideJobEpoch == epoch) _guideJob = null;
+    });
   }
 
   String guideLabel(Channel c) {
@@ -94,6 +292,8 @@ class AppState extends ChangeNotifier {
           ? 'Saved guide · updating…'
           : status == GuideStatus.failed
           ? 'Saved guide · update failed'
+          : status == GuideStatus.stale
+          ? 'Saved guide · refresh manually'
           : 'Guide available';
     }
     return switch (status) {
@@ -103,17 +303,24 @@ class AppState extends ChangeNotifier {
         'Provider has no upcoming listings · import XMLTV in Settings',
       GuideStatus.failed => 'Guide request failed · retry or import XMLTV',
       GuideStatus.ready => 'No upcoming listings · check guide mapping',
+      GuideStatus.stale => 'Guide refresh is off · load or update in Settings',
       null => 'Guide not loaded · retry or import XMLTV',
     };
   }
 
   String get guideProgress => guideCompleted < guideTotal
       ? 'Loading provider guide · $guideCompleted / $guideTotal channels checked'
-      : 'Provider guide checked · $guideCompleted channels. Missing listings? Add XMLTV in Settings.';
+      : providerGuideHours == 0
+      ? 'Automatic provider guide refresh is off · refresh in Settings'
+      : 'Provider guide · $guideCompleted channels checked or cached · refresh every $providerGuideHours hours';
   // Promoting visible/playing rows changes metadata priority only, never playback.
   void prioritizeGuide(Channel c) {
     if (guideStatus[c.id] == GuideStatus.queued && _guidePriority.add(c.id)) {
-      _guideQueue.addFirst(c);
+      if (_curatedGuide.contains(c.id)) {
+        _guideHighQueue.addFirst(c);
+      } else {
+        _guideQueue.addFirst(c);
+      }
     }
   }
 
@@ -154,13 +361,26 @@ class AppState extends ChangeNotifier {
     try {
       final result = await current.guide(c);
       if (epoch != _epoch) return;
+      final stamp = clock().toUtc().toIso8601String();
+      store.data['epg-meta:${c.id}'] = {
+        'updated': stamp,
+        'attempted': stamp,
+        'status': result.isEmpty ? 'empty' : 'ready',
+      };
       providerGuide[c.id] = result;
       store.data['epg:${c.id}'] = result.map((p) => p.toJson()).toList();
       guideStatus[c.id] = result.isEmpty
           ? GuideStatus.empty
           : GuideStatus.ready;
     } catch (_) {
-      if (epoch == _epoch) guideStatus[c.id] = GuideStatus.failed;
+      if (epoch == _epoch) {
+        guideStatus[c.id] = GuideStatus.failed;
+        store.data['epg-meta:${c.id}'] = {
+          ...?store.data['epg-meta:${c.id}'] as Map?,
+          'attempted': clock().toUtc().toIso8601String(),
+          'status': 'failed',
+        };
+      }
     }
   }
 
@@ -188,7 +408,7 @@ class AppState extends ChangeNotifier {
   Map<String, String> get mappings =>
       Map<String, String>.from(store.data['mappings'] as Map? ?? {});
   bool get demo => provider is MockProvider;
-  Future<void> start() async {
+  Future<void> start({bool restorePlayback = true}) async {
     String? startupWarning;
     final active = store.data['account'] as String?;
     if (active != null) {
@@ -204,6 +424,7 @@ class AppState extends ChangeNotifier {
             'Account credentials unavailable. Demo mode is active; reconnect in Settings.';
       }
     }
+    _restoreView();
     final cache = store.data['cache:${provider.accountId}'] as List?;
     if (cache != null) {
       try {
@@ -227,6 +448,8 @@ class AppState extends ChangeNotifier {
     }
     await refresh();
     if (!_alive) return;
+    if (restorePlayback && playOnLaunch && resumeChannel != null)
+      await watch(resumeChannel!);
     if (startupWarning != null) {
       message = startupWarning;
       _notify();
@@ -235,6 +458,7 @@ class AppState extends ChangeNotifier {
       _invalidateSearch();
       _notify();
       unawaited(refreshDue());
+      unawaited(refreshProviderGuide());
     });
     unawaited(refreshDue());
   }
@@ -256,7 +480,8 @@ class AppState extends ChangeNotifier {
       message = loaded.isEmpty ? 'This account has no live channels.' : null;
       providerGuide.clear();
       _invalidateSearch();
-      unawaited(_loadGuide(loaded, current, epoch));
+      if (!categories.contains(category)) category = 'All';
+      unawaited(refreshProviderGuide());
     } catch (error) {
       if (epoch == _epoch)
         message = error is AppFailure
@@ -273,23 +498,49 @@ class AppState extends ChangeNotifier {
   Future<void> _loadGuide(
     List<Channel> list,
     ChannelProvider current,
-    int epoch,
-  ) async {
+    int epoch, {
+    bool force = false,
+  }) async {
     _guideQueue.clear();
+    _guideHighQueue.clear();
     _guidePriority.clear();
+    _curatedGuide = _curatedIds;
     guideStatus.clear();
     guideCompleted = 0;
     guideTotal = list.length;
     for (final c in list) {
-      guideStatus[c.id] = GuideStatus.queued;
+      // Load cached programs before deciding freshness; failed refreshes retain them.
+      guide(c);
+      if (_guideDue(c, force: force)) {
+        guideStatus[c.id] = GuideStatus.queued;
+        if (_curatedGuide.contains(c.id)) {
+          _guideHighQueue.add(c);
+        } else {
+          _guideQueue.add(c);
+        }
+      } else {
+        final meta = store.data['epg-meta:${c.id}'] as Map? ?? {};
+        guideStatus[c.id] = meta['status'] == 'failed'
+            ? GuideStatus.failed
+            : guideUpdated(c) == null ||
+                  providerGuideHours == 0 &&
+                      clock().toUtc().difference(guideUpdated(c)!) >=
+                          const Duration(hours: 6)
+            ? GuideStatus.stale
+            : (providerGuide[c.id]?.isNotEmpty ?? false)
+            ? GuideStatus.ready
+            : GuideStatus.empty;
+        guideCompleted++;
+      }
     }
-    _guideQueue.addAll(list);
-    final playing = playback.channel;
-    if (playing != null) prioritizeGuide(playing);
+    _publishGuide();
     await Future.wait(
       List.generate(4, (_) async {
-        while (_guideQueue.isNotEmpty && epoch == _epoch) {
-          final c = _guideQueue.removeFirst();
+        while (epoch == _epoch &&
+            (_guideHighQueue.isNotEmpty || _guideQueue.isNotEmpty)) {
+          final c = _guideHighQueue.isNotEmpty
+              ? _guideHighQueue.removeFirst()
+              : _guideQueue.removeFirst();
           if (guideStatus[c.id] != GuideStatus.queued) continue;
           guideStatus[c.id] = GuideStatus.loading;
           _publishGuide();
@@ -300,7 +551,7 @@ class AppState extends ChangeNotifier {
         }
       }),
     );
-    if (epoch == _epoch) {
+    if (epoch == _epoch && _alive) {
       try {
         await store.save();
       } catch (_) {
@@ -313,6 +564,7 @@ class AppState extends ChangeNotifier {
 
   void navigate(String value) {
     section = value;
+    _rememberView();
     _notify();
   }
 
@@ -366,6 +618,7 @@ class AppState extends ChangeNotifier {
 
   void filter(String value) {
     category = value;
+    _rememberView();
     _notify();
   }
 
@@ -416,10 +669,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> favorite(Channel c) async {
     await store.favorite(c.id);
+    _promoteCurated();
     _notify();
   }
 
   Future<void> watch(Channel c) {
+    rememberedChannelId = c.id;
+    _rememberView();
+    _curatedGuide.add(c.id);
     prioritizeGuide(c);
     return playback.tune(c, provider.stream);
   }
@@ -433,11 +690,13 @@ class AppState extends ChangeNotifier {
     final previous = store.data['account'] as String?;
     await playback.stop();
     ++_epoch;
+    await flushPreferences();
     provider = next;
     channels = result;
     providerGuide.clear();
     category = 'All';
     selectedList = null;
+    _restoreView();
     search('');
     _invalidateSearch();
     store.data['account'] = account.id;
@@ -447,7 +706,7 @@ class AppState extends ChangeNotifier {
       await vault.delete('account:$previous');
     message = null;
     _notify();
-    unawaited(_loadGuide(channels, next, _epoch));
+    unawaited(refreshProviderGuide());
   }
 
   Future<void> removeAccount() async {
@@ -460,7 +719,10 @@ class AppState extends ChangeNotifier {
     store.data.remove('account');
     store.data.remove('cache:$id');
     store.data.remove('lists:$id');
-    store.data.removeWhere((key, _) => key.startsWith('epg:$id:'));
+    store.data.remove('view:$id');
+    store.data.removeWhere(
+      (key, _) => key.startsWith('epg:$id:') || key.startsWith('epg-meta:$id:'),
+    );
     store.data['favorites'] = store.favorites
         .where((c) => !c.startsWith('$id:'))
         .toList();
@@ -471,8 +733,11 @@ class AppState extends ChangeNotifier {
       clock: clock,
       media: const String.fromEnvironment('TEST_MEDIA'),
     );
+    _viewTimer?.cancel();
+    _viewDirty = false;
     category = 'All';
     selectedList = null;
+    _restoreView();
     search('');
     _invalidateSearch();
     await store.save();
@@ -665,6 +930,7 @@ class AppState extends ChangeNotifier {
     _alive = false;
     themes.dispose();
     ++_epoch;
+    _viewTimer?.cancel();
     _guideUpdates?.cancel();
     _guideSearch?.cancel();
     _timer?.cancel();

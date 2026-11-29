@@ -97,8 +97,6 @@ class _LiveShellState extends State<LiveShell> {
       } else {
         p.present(widget.tv ? Presentation.overlay : Presentation.split);
       }
-    } else if (p.presentation == Presentation.mini) {
-      p.present(Presentation.split);
     }
   }
 
@@ -153,30 +151,31 @@ class _LiveShellState extends State<LiveShell> {
         final width = box.maxWidth, height = box.maxHeight;
         final full = p.presentation == Presentation.full;
         final overlay = p.presentation == Presentation.overlay;
-        final mini =
-            p.presentation == Presentation.mini ||
-            (!widget.tv && width < 900 && !full && !overlay);
+        final stacked = !widget.tv && width < 1100 && !full && !overlay;
         final side = widget.tv ? 112.0 : 88.0;
         final contentWidth = overlay
             ? math.min(width * .48, 650.0)
-            : (mini ? width - side : (width - side) * .53);
+            : (stacked ? width - side : (width - side) * .51);
         final videoRect = full || overlay
             ? Rect.fromLTWH(0, 0, width, height)
-            : mini
+            : stacked
             ? Rect.fromLTWH(
-                math.max(side + 8, width - 328),
-                math.max(0, height - 202),
-                math.min(312, width - side - 16),
-                186,
+                side + 16,
+                12,
+                math.max(0, width - side - 32),
+                math.max(
+                  160,
+                  math.min((width - side - 32) * .5625, height * .36),
+                ),
               )
             : Rect.fromLTWH(
-                side + contentWidth + 20,
-                100,
-                math.max(0, width - side - contentWidth - 40),
-                math.max(150, (width - side - contentWidth - 40) * .5625),
+                side + contentWidth + 24,
+                80,
+                math.max(0, width - side - contentWidth - 48),
+                math.max(150, (width - side - contentWidth - 48) * .5625),
               );
         return PopScope(
-          canPop: !full && !overlay && p.presentation != Presentation.mini,
+          canPop: !full && !overlay,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) dismiss();
           },
@@ -215,30 +214,52 @@ class _LiveShellState extends State<LiveShell> {
                                 children: [
                                   widget.video,
                                   if (p.channel == null)
-                                    const Center(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.play_circle_outline,
-                                            size: 48,
-                                            color: Colors.white,
-                                          ),
-                                          SizedBox(height: 16),
-                                          Text(
-                                            'Your next live moment',
-                                            style: TextStyle(
-                                              color: Colors.white,
+                                    Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          32,
+                                          16,
+                                          60,
+                                        ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              s.resumeChannel?.name ??
+                                                  'Your next live moment',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleLarge
+                                                  ?.copyWith(
+                                                    color: Colors.white,
+                                                  ),
                                             ),
-                                          ),
-                                          SizedBox(height: 8),
-                                          Text(
-                                            'Choose a channel to begin',
-                                            style: TextStyle(
-                                              color: Colors.white70,
-                                            ),
-                                          ),
-                                        ],
+                                            const SizedBox(height: 8),
+                                            if (s.resumeChannel != null)
+                                              FilledButton.icon(
+                                                onPressed: () => run(
+                                                  () =>
+                                                      s.watch(s.resumeChannel!),
+                                                ),
+                                                icon: const Icon(
+                                                  Icons.play_arrow,
+                                                ),
+                                                label: const Text(
+                                                  'Resume channel',
+                                                ),
+                                              )
+                                            else
+                                              const Text(
+                                                'Choose a channel to begin',
+                                                style: TextStyle(
+                                                  color: Colors.white70,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   if (p.phase == PlaybackPhase.connecting ||
@@ -267,12 +288,12 @@ class _LiveShellState extends State<LiveShell> {
                         Positioned(
                           left: overlay ? null : side,
                           right: overlay ? 0 : null,
-                          top: overlay ? 16 : 0,
-                          bottom: overlay
+                          top: overlay
                               ? 16
-                              : mini
-                              ? 210
+                              : stacked
+                              ? videoRect.bottom + 12
                               : 0,
+                          bottom: overlay ? 16 : 0,
                           width: contentWidth,
                           child: Material(
                             color: palette.panel,
@@ -356,7 +377,7 @@ class _LiveShellState extends State<LiveShell> {
                                     ),
                                   ),
                                 )
-                              : _controls(mini),
+                              : _controls(),
                         ),
                       if (overlay)
                         Positioned(
@@ -405,7 +426,7 @@ class _LiveShellState extends State<LiveShell> {
                             ),
                           ),
                         ),
-                      if (!full && !overlay && !mini)
+                      if (!full && !overlay && !stacked)
                         Positioned(
                           left: videoRect.left,
                           top: videoRect.bottom + 24,
@@ -502,7 +523,9 @@ class _LiveShellState extends State<LiveShell> {
       children: [
         Text(
           s.demo ? 'DEMO COLLECTION' : 'YOUR TELEVISION',
-          style: TextStyle(color: accent, fontSize: 10, letterSpacing: 2),
+          style: Theme.of(
+            context,
+          ).textTheme.labelSmall?.copyWith(color: accent, letterSpacing: 1.8),
         ),
         const SizedBox(height: 8),
         Row(
@@ -510,10 +533,7 @@ class _LiveShellState extends State<LiveShell> {
             Expanded(
               child: Text(
                 s.section,
-                style: TextStyle(
-                  fontSize: widget.tv ? 32 : 28,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: Theme.of(context).textTheme.headlineMedium,
               ),
             ),
             IconButton(
@@ -610,6 +630,10 @@ class _LiveShellState extends State<LiveShell> {
       ),
       extent: rowHeight + 6 + (showPrograms ? 120 : 0),
       count: visible.length,
+      initialIndex: math.max(
+        0,
+        visible.indexWhere((c) => c.id == s.rememberedChannelId),
+      ),
       itemBuilder: (context, i) {
         final c = visible[i];
         s.prioritizeGuide(c);
@@ -618,6 +642,7 @@ class _LiveShellState extends State<LiveShell> {
             .where((p) => p.current(s.clock().toUtc()))
             .firstOrNull;
         final playing = p.channel?.id == c.id;
+        final selected = playing || s.rememberedChannelId == c.id;
         return Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: DecoratedBox(
@@ -625,7 +650,7 @@ class _LiveShellState extends State<LiveShell> {
               color: playing ? accent.withValues(alpha: .10) : palette.row,
               borderRadius: BorderRadius.circular(palette.cornerRadius),
               border: Border.all(
-                color: playing
+                color: selected
                     ? accent.withValues(alpha: .5)
                     : Colors.transparent,
               ),
@@ -638,7 +663,9 @@ class _LiveShellState extends State<LiveShell> {
                     onFocusChange: (focused) {
                       if (focused) focusedChannel[s.section] = c.id;
                     },
-                    autofocus: focusedChannel[s.section] == c.id,
+                    autofocus:
+                        (focusedChannel[s.section] ?? s.rememberedChannelId) ==
+                        c.id,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 6,
@@ -655,7 +682,7 @@ class _LiveShellState extends State<LiveShell> {
                       c.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                     subtitle: Text(
                       '${playing ? '${playbackLabel(p.phase)} · ' : ''}${current?.title ?? s.guideLabel(c)}',
@@ -664,17 +691,27 @@ class _LiveShellState extends State<LiveShell> {
                     ),
                     // Documented explicit row activation is the only browsing tune path.
                     onTap: () => run(() => s.watch(c)),
-                    trailing: IconButton(
-                      tooltip: favorites.contains(c.id)
-                          ? 'Remove favorite ${c.name}'
-                          : 'Favorite ${c.name}',
-                      onPressed: () => run(() => s.favorite(c)),
-                      icon: Icon(
-                        favorites.contains(c.id)
-                            ? Icons.star
-                            : Icons.star_border,
-                        color: accent,
-                      ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Add ${c.name} to lists',
+                          onPressed: () => _membership(c),
+                          icon: const Icon(Icons.playlist_add),
+                        ),
+                        IconButton(
+                          tooltip: favorites.contains(c.id)
+                              ? 'Remove favorite ${c.name}'
+                              : 'Favorite ${c.name}',
+                          onPressed: () => run(() => s.favorite(c)),
+                          icon: Icon(
+                            favorites.contains(c.id)
+                                ? Icons.star
+                                : Icons.star_border,
+                            color: accent,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -790,7 +827,7 @@ class _LiveShellState extends State<LiveShell> {
     );
   }
 
-  Widget _controls(bool mini) => Theme(
+  Widget _controls() => Theme(
     data: defaultTheme.definition.material(tv: widget.tv),
     child: Material(
       color: const Color(0xe6090e16),
@@ -824,28 +861,27 @@ class _LiveShellState extends State<LiveShell> {
               ),
               icon: const Icon(Icons.info_outline),
             ),
-            IconButton(
-              tooltip: 'Mini player',
-              onPressed: () => p.present(Presentation.mini),
-              icon: const Icon(Icons.picture_in_picture_alt),
-            ),
+            if (p.channel != null)
+              IconButton(
+                tooltip: 'Add playing channel to lists',
+                onPressed: () => _membership(p.channel!),
+                icon: const Icon(Icons.playlist_add),
+              ),
             IconButton(
               tooltip: p.muted ? 'Unmute' : 'Mute',
               onPressed: () => run(p.toggleMute),
               icon: Icon(p.muted ? Icons.volume_off : Icons.volume_up),
             ),
-            if (!mini)
-              SizedBox(
-                width: 100,
-                child: Slider(
-                  semanticFormatterCallback: (v) =>
-                      'Volume ${v.round()} percent',
-                  value: p.volume,
-                  max: 100,
-                  onChanged: (v) => run(() => p.setVolume(v)),
-                ),
+            SizedBox(
+              width: 100,
+              child: Slider(
+                semanticFormatterCallback: (v) => 'Volume ${v.round()} percent',
+                value: p.volume,
+                max: 100,
+                onChanged: (v) => run(() => p.setVolume(v)),
               ),
-            if (!mini && p.channel != null)
+            ),
+            if (p.channel != null)
               IconButton(
                 tooltip: s.store.favorites.contains(p.channel!.id)
                     ? 'Remove playing channel from favorites'
@@ -889,7 +925,9 @@ class _LiveShellState extends State<LiveShell> {
       children: [
         Text(
           'ON NOW',
-          style: TextStyle(color: accent, fontSize: 10, letterSpacing: 2),
+          style: Theme.of(
+            context,
+          ).textTheme.labelSmall?.copyWith(color: accent, letterSpacing: 1.8),
         ),
         const SizedBox(height: 12),
         Text(
@@ -1025,9 +1063,57 @@ class _LiveShellState extends State<LiveShell> {
     builder: (_) => ChannelListEditor(state: s, id: id),
   );
 
+  Future<void> _membership(Channel c) => showDialog<void>(
+    context: context,
+    builder: (_) => ChannelMembershipDialog(state: s, channel: c),
+  );
+
   Widget _settings() => ListView(
     padding: const EdgeInsets.all(20),
     children: [
+      Text('Playback & guide', style: Theme.of(context).textTheme.titleLarge),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Play last channel on launch'),
+        subtitle: const Text(
+          'Your last list and selection are always remembered. Enable to start playback automatically.',
+        ),
+        value: s.playOnLaunch,
+        onChanged: (v) => run(() => s.setPlayOnLaunch(v)),
+      ),
+      DropdownButtonFormField<int>(
+        initialValue: s.providerGuideHours,
+        decoration: const InputDecoration(labelText: 'Provider EPG refresh'),
+        items: [
+          for (final hours in AppState.guideIntervals)
+            DropdownMenuItem(
+              value: hours,
+              child: Text(
+                hours == 0
+                    ? 'Manual only'
+                    : 'Every $hours ${hours == 1 ? 'hour' : 'hours'}',
+              ),
+            ),
+        ],
+        onChanged: (v) {
+          if (v != null) run(() => s.setProviderGuideHours(v));
+        },
+      ),
+      const SizedBox(height: 10),
+      Text(s.guideProgress, style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 8),
+      const Text(
+        'Saved listings are reused between launches. Your lists, favorites and last channel are checked first. XMLTV sources keep their own refresh schedules below.',
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => run(() => s.refreshProviderGuide(force: true)),
+          icon: const Icon(Icons.refresh),
+          label: const Text('Refresh provider guide now'),
+        ),
+      ),
+      const SizedBox(height: 24),
       const Text(
         'Connection',
         style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),

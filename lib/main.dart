@@ -84,7 +84,7 @@ Future<ApplicationSession> _createSession(GlobalKey boundary) async {
       // Attached media_kit video initialization needs a painted frame. Never
       // await a player command before ApplicationStartup mounts this view.
       await coordinator.setVolume(80).timeout(const Duration(seconds: 15));
-      final started = state.start();
+      final started = state.start(restorePlayback: !StartupProbe.enabled);
       if (StartupProbe.enabled) {
         await started;
         await StartupProbe.capture(
@@ -96,6 +96,7 @@ Future<ApplicationSession> _createSession(GlobalKey boundary) async {
               store.favorites.isEmpty &&
               state.mappings.isEmpty &&
               state.channelLists.isEmpty &&
+              state.rememberedChannelId == null &&
               state.themes.custom.isEmpty,
           channels: state.channels.length,
           volume: native.player.state.volume,
@@ -105,6 +106,9 @@ Future<ApplicationSession> _createSession(GlobalKey boundary) async {
       }
     },
     dispose: () async {
+      try {
+        await state.flushPreferences();
+      } catch (_) {}
       state.dispose();
       client.close();
       await coordinator.shutdown();

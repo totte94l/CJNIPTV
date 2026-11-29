@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../app/state.dart';
+import '../../core/models.dart';
 
 class ChannelListEditor extends StatefulWidget {
   const ChannelListEditor({super.key, required this.state, this.id});
@@ -225,4 +226,109 @@ class _ChannelListEditorState extends State<ChannelListEditor> {
       ],
     );
   }
+}
+
+/// Changes list membership only. Opening or saving never invokes playback.
+class ChannelMembershipDialog extends StatefulWidget {
+  const ChannelMembershipDialog({
+    super.key,
+    required this.state,
+    required this.channel,
+  });
+  final AppState state;
+  final Channel channel;
+  @override
+  State<ChannelMembershipDialog> createState() =>
+      _ChannelMembershipDialogState();
+}
+
+class _ChannelMembershipDialogState extends State<ChannelMembershipDialog> {
+  late final _selected = {
+    for (final id in widget.state.channelLists.keys)
+      if (widget.state.listMembers(id).contains(widget.channel.id)) id,
+  };
+  final _name = TextEditingController();
+  bool _saving = false;
+  String? _error;
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.state.setChannelLists(
+        widget.channel,
+        _selected,
+        newListName: _name.text,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _saving = false;
+          _error = 'Lists could not be saved. Check disk space and retry.';
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Add ${widget.channel.name} to lists'),
+    content: SizedBox(
+      width: 440,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.state.channelLists.isEmpty)
+              const Text('Create your first collection below.'),
+            for (final id in widget.state.channelLists.keys)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(widget.state.listName(id)),
+                value: _selected.contains(id),
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() {
+                        if (value == true) {
+                          _selected.add(id);
+                        } else {
+                          _selected.remove(id);
+                        }
+                      }),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _name,
+              enabled: !_saving,
+              maxLength: 80,
+              decoration: const InputDecoration(
+                labelText: 'New list name',
+                hintText: 'Svenska kanaler',
+                helperText: 'Optional · creates a list with this channel',
+              ),
+            ),
+            if (_error != null) Text(_error!),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _saving ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _saving ? null : _save,
+        child: Text(_saving ? 'Saving…' : 'Save lists'),
+      ),
+    ],
+  );
 }

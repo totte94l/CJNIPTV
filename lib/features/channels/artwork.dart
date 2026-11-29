@@ -144,8 +144,8 @@ class _ChannelLogoState extends State<ChannelLogo> {
       ),
     );
     return Container(
-      width: 42,
-      height: 42,
+      width: 56,
+      height: 40,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -153,13 +153,20 @@ class _ChannelLogoState extends State<ChannelLogo> {
       ),
       child: _bytes == null
           ? fallback
-          : Image.memory(
-              _bytes!,
-              fit: BoxFit.contain,
-              cacheWidth: 96,
-              cacheHeight: 96,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => fallback,
+          : Padding(
+              padding: const EdgeInsets.all(4),
+              child: Image(
+                image: ResizeImage(
+                  MemoryImage(_bytes!),
+                  width: 96,
+                  height: 96,
+                  policy: ResizeImagePolicy.fit,
+                ),
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => fallback,
+              ),
             ),
     );
   }

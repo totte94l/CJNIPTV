@@ -15,7 +15,7 @@ enum PlaybackPhase {
 
 enum PlayerSignal { playing, buffering, error, ended }
 
-enum Presentation { full, overlay, split, mini }
+enum Presentation { full, overlay, split }
 
 abstract interface class PlayerPort {
   Stream<PlayerSignal> get signals;

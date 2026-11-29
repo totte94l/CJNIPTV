@@ -225,6 +225,28 @@ void main() {
         expect(coordinator.presentation, Presentation.split);
         expect(port.opens, 1);
       }
+      await tester.tap(find.byTooltip('Add playing channel to lists'));
+      await elapse(const Duration(milliseconds: 250));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'New list name'),
+        'Native collection',
+      );
+      await tester.tap(find.text('Save lists'));
+      await elapse(const Duration(milliseconds: 250));
+      expect(state.channelLists, hasLength(1));
+      expect(state.listMembers(state.channelLists.keys.single), [
+        state.channels.first.id,
+      ]);
+      if (!Platform.isAndroid) {
+        addTearDown(tester.view.resetPhysicalSize);
+        for (final size in [const Size(1600, 1000), const Size(800, 600)]) {
+          tester.view.physicalSize = size * tester.view.devicePixelRatio;
+          await elapse(const Duration(seconds: 1));
+          expect(port.opens, 1);
+          expect(port.native.player.state.playing, isTrue);
+          expect(tester.takeException(), isNull);
+        }
+      }
       final identity = coordinator.session;
       final volume = port.native.player.state.volume;
       var position = port.native.player.state.position;

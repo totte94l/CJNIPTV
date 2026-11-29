@@ -7,5 +7,8 @@ void registerNativeLicenses() {
     yield LicenseEntryWithLineBreaks([
       'libmpv / FFmpeg native playback libraries',
     ], await rootBundle.loadString('assets/licenses/native.txt'));
+    yield LicenseEntryWithLineBreaks([
+      'Lato typeface',
+    ], await rootBundle.loadString('assets/licenses/Lato-OFL.txt'));
   });
 }

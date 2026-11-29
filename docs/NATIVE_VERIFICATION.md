@@ -15,7 +15,7 @@ python3 tool/smoke_desktop_app.py macos cjn-macos-debug.tar.gz --output /tmp/cjn
 python tool/smoke_desktop_app.py windows C:/path/to/Debug/cjn_iptv.exe --output C:/Temp/cjn-startup-proof
 ```
 
-Only run the matching host command. The debug-only opt-in probe captures the app's own canvas, not the desktop; normal launches and all release builds capture nothing. Account/source/favorite/mapping/channel-list/custom-theme data cause the capture to be refused. The helper terminates only its launched test process and preserves saved settings.
+Only run the matching host command. The debug-only opt-in probe captures the app's own canvas, not the desktop; normal launches and all release builds capture nothing. Account/source/favorite/mapping/channel-list/custom-theme/remembered-channel data cause the capture to be refused. The helper terminates only its launched test process and preserves saved settings.
 
 Use a **disposable test installation/device/profile**, without real provider data. Flutter 3.38.5's `flutter test` uninstalls Android integration apps and clears their data on teardown. The dedicated restart helper preserves its Android installation using `--keep-app-running` plus `adb shell am force-stop`; it never uses uninstall/clear-data between its phases.
 
@@ -55,7 +55,7 @@ Launch the same source in the app. Record OS/device/GPU, SDK/resolved package lo
 
 - Video moves and the tone is audible before, during and after browsing Channels, Favorites, Search and Guide.
 - Arrow/Tab focus, hover, scroll, category changes, search input and future/current guide details do not tune or interrupt audio/video. Explicit channel-row Select tunes exactly once.
-- Double-click into/out of full-screen, open/close Player info, create/reorder/select curated lists, drag the channel scrollbar from top to bottom with a large catalogue, then test full-screen → overlay → split → mini → full-screen and window resizing preserve the same session and do not black out the surface. Repeat mute/volume settings through each transition.
+- Double-click into/out of full-screen, open/close Player info, create/reorder/select curated lists, drag the channel scrollbar from top to bottom with a large catalogue, then test full-screen → overlay → split → compact stacked → full-screen and window resizing preserve the same session and do not black out the surface. Repeat mute/volume settings through each transition.
 - Switch all themes, create/edit a custom theme, import/paste a theme, export a theme on desktop (copy JSON on Android), and restart to verify selection persistence while checking visible/audible continuity. Confirm native file dialogs and user-selected write access on real desktop hardware.
 - TV remote-only navigation reaches all controls, Back dismisses dialogs/overlays predictably, and focus/scroll restore to the prior browsing position. On desktop test mouse, keyboard, narrow/maximized windows and scaled text.
 - For a LAN stream, remove connectivity, observe bounded recovery of the same channel, restore connectivity, then test explicit Retry and Stop during reconnect. No different channel may appear.

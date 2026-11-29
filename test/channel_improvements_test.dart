@@ -236,7 +236,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      for (final layout in [Presentation.split, Presentation.mini]) {
+      for (final layout in [Presentation.split, Presentation.overlay]) {
         s.playback.present(layout);
         await tester.pumpAndSettle();
         await doubleClick();
